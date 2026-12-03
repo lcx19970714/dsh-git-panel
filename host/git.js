@@ -67,7 +67,8 @@ export function runGit(cwd, args, options = {}) {
     maxOutput = MAX_GIT_OUTPUT,
     signal,
     allowFailure = false,
-    input
+    input,
+    discoveryCeiling
   } = options
 
   if (signal?.aborted) {
@@ -75,6 +76,14 @@ export function runGit(cwd, args, options = {}) {
   }
 
   const env = { ...process.env, ...GIT_ENV_OVERRIDES }
+  if (typeof discoveryCeiling === 'string' || discoveryCeiling === null) {
+    // 严格探测不能被调用进程的其他工作树覆盖。
+    for (const key of Object.keys(env)) {
+      const name = process.platform === 'win32' ? key.toUpperCase() : key
+      if (['GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES'].includes(name)) delete env[key]
+    }
+    if (discoveryCeiling !== null) env.GIT_CEILING_DIRECTORIES = discoveryCeiling
+  }
 
   return new Promise((resolve, reject) => {
     let child
@@ -200,14 +209,24 @@ function redactArgs(args) {
 // ---------------------------------------------------------------------------
 
 /** 目录本身（或祖先）是否是 git 工作树；是则返回仓库根。 */
-export async function resolveRepo(dir) {
+export async function resolveRepo(dir, { exact = false } = {}) {
   if (!dir || !existsSync(dir)) return null
   try {
-    const { stdout } = await runGit(dir, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--is-inside-work-tree'])
+    const cwd = exact ? await realpathOrNull(dir) : dir
+    if (cwd === null) return null
+    const parent = exact ? path.dirname(cwd) : undefined
+    // Git 的 ceiling 变量不能表示含列表分隔符的目录；此时仍校验真实工作树是否匹配。
+    const discoveryCeiling = parent?.includes(path.delimiter) ? null : parent
+    const { stdout } = await runGit(cwd, ['rev-parse', '--show-toplevel', '--absolute-git-dir', '--is-inside-work-tree'], { discoveryCeiling })
     const lines = stdout.toString('utf8').split('\n').map((l) => l.trim()).filter(Boolean)
     const insideWorkTree = lines[2] === 'true'
     if (!insideWorkTree) {
-      return { repoRoot: lines[0] || null, gitDir: lines[1] || null, bare: true }
+      return exact ? null : { repoRoot: lines[0] || null, gitDir: lines[1] || null, bare: true }
+    }
+    if (exact && path.relative(cwd, lines[0]) !== '') {
+      // core.worktree 等配置仍可能指向其他目录；只接受当前探测项。
+      const reported = await realpathOrNull(lines[0])
+      if (reported === null || path.relative(cwd, reported) !== '') return null
     }
     return { repoRoot: normalizeSlashes(lines[0]), gitDir: normalizeSlashes(lines[1]), bare: false }
   } catch {
@@ -328,10 +347,11 @@ function countStatus(files) {
  */
 export async function readStatus(repoRoot, options = {}) {
   const { withLineCounts = true, signal } = options
-  const [head, remoteUrl, entries] = await Promise.all([
+  const [head, remoteUrl, entries, gitDir] = await Promise.all([
     readHead(repoRoot),
     readRemoteUrl(repoRoot, { signal }),
-    readWorkingEntries(repoRoot, signal)
+    readWorkingEntries(repoRoot, signal),
+    readGitDir(repoRoot, signal)
   ])
   const { files, truncated } = entries
 
@@ -349,6 +369,7 @@ export async function readStatus(repoRoot, options = {}) {
     ...head,
     remoteUrl,
     sync,
+    inProgress: readInProgress(gitDir),
     files,
     counts: countStatus(files),
     truncated
@@ -369,8 +390,13 @@ export function summarizeFiles(files) {
       binary += 1
       continue
     }
-    if (file.adds > 0) adds += file.adds
-    if (file.dels > 0) dels += file.dels
+    if (file.untracked) {
+      if (file.adds > 0) adds += file.adds
+      if (file.dels > 0) dels += file.dels
+      continue
+    }
+    if (file.unstagedStats?.adds > 0) adds += file.unstagedStats.adds
+    if (file.unstagedStats?.dels > 0) dels += file.unstagedStats.dels
   }
   return { adds, dels, binary }
 }
@@ -686,9 +712,8 @@ export async function readDiff(repoRoot, relPath, options = {}) {
       kind: parsed.isSubmodule ? 'submodule' : 'empty',
       hunks: [],
       stats: { adds: 0, dels: 0 },
-      message: parsed.isSubmodule
-        ? '子模块指向变更（内部改动需进入子仓库查看）'
-        : '该文件在此侧没有内容差异',
+      newFile: parsed.newFile,
+      message: parsed.isSubmodule ? '子模块指向变更（内部改动需进入子仓库查看）' : undefined,
       head
     }
   }
@@ -698,6 +723,7 @@ export async function readDiff(repoRoot, relPath, options = {}) {
     hunks: parsed.hunks,
     stats: parsed.stats,
     language: languageForPath(relPath),
+    newFile: parsed.newFile,
     oldPath: parsed.oldPath,
     newPath: parsed.newPath,
     modeOnly: parsed.modeOnly,
@@ -725,7 +751,7 @@ async function synthesizeNewFileDiff(abs, relPath, signal) {
     return { kind: 'binary', hunks: [], stats: { adds: 0, dels: 0 }, message: '二进制文件，无法显示文本差异' }
   }
   const text = stripBom(buffer.toString('utf8'))
-  const rawLines = text.split('\n')
+  const rawLines = text === '' ? [] : text.split('\n')
   if (text.endsWith('\n')) rawLines.pop()
   const lines = rawLines.map((line, index) => ({
     kind: 'add',
@@ -764,6 +790,7 @@ export function parseUnifiedDiff(text) {
   let newPath = null
   let modeOnly = false
   let renameOnly = false
+  let newFile = false
 
   const lines = text.split('\n')
   for (const rawLine of lines) {
@@ -801,8 +828,9 @@ export function parseUnifiedDiff(text) {
       renameOnly = true
       continue
     }
-    if (line.startsWith('index ') || line.startsWith('--- ') || line.startsWith('+++ ')
-      || line.startsWith('new file mode ') || line.startsWith('deleted file mode ')
+    if (line.startsWith('new file mode ')) { newFile = true; continue }
+    if (line.startsWith('index ') || (!current && (line.startsWith('--- ') || line.startsWith('+++ ')))
+      || line.startsWith('deleted file mode ')
       || line.startsWith('Binary files ') || line.startsWith('Submodule ')
       || line.startsWith('literal ') || line.startsWith('delta ')) {
       continue
@@ -843,7 +871,7 @@ export function parseUnifiedDiff(text) {
   }
   if (current) hunks.push(finalizeHunk(current))
 
-  return { hunks, stats, isSubmodule, oldPath, newPath, modeOnly, renameOnly: renameOnly && hunks.length === 0 }
+  return { hunks, stats, isSubmodule, oldPath, newPath, modeOnly, newFile, renameOnly: renameOnly && hunks.length === 0 }
 }
 
 /** 按实际行数校准 hunk 头（git 偶尔省略计数）。 */
@@ -1024,7 +1052,7 @@ export async function listDirectory(absPath, options = {}) {
 // ---------------------------------------------------------------------------
 
 /**
- * 扫描时整棵跳过的目录：依赖树与构建/缓存产物。
+ * 不参与自动扫描的目录名：依赖与构建/缓存产物。
  *
  * 只放「里面不可能有工作树」的目录。`vendor` / `third_party` 故意不在里面 ——
  * 依赖以仓库形态检出的情况正需要被找到。
@@ -1053,74 +1081,80 @@ async function realpathOrNull(target) {
 }
 
 /**
- * 在项目目录内发现 git 工作树。
- *
- * 判定规则只有一条：**目录里存在 `.git`（目录或 gitfile）就是一棵工作树**，
- * 并把它的工作树根作为仓库。找到之后不再深入（里面属于同一个工作树）。
- *
- * 三条与 VS Code 对齐的行为：
- *  - 目录联接 / 符号链接按其指向的真实目录处理（Windows 上 readdir 不会把它报成目录）；
- *    用 realpath 去重防止环形联接无限展开。
- *  - 依赖与缓存目录整棵跳过，`vendor` / `third_party` 这类「依赖以仓库检出」的位置照常扫描。
- *  - 达到仓库数 / 目录数上限时**明确报告** truncated，调用方据此告警，不静默少列。
+ * 路径本身或其后代（不把 `foo` 误当作 `foobar` 的父目录）。
+ * Windows 的 path.relative 自动忽略大小写和分隔符差异。
+ */
+function sameOrBelow(parent, candidate) {
+  const relative = path.relative(parent, candidate)
+  return relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)
+}
+
+/**
+ * 只探测项目目录与直接子目录里是否有自己的 `.git`（目录或 gitfile）。
+ * 根本身有 `.git` 也会列举它的直接子目录；不会列举任何子目录的内容。
+ * 联接 / 符号链接可以是直接子项，仍跳过指回项目或其上级的链接。
  *
  * @param {string} projectRoot
- * @param {{maxDepth?:number, maxRepos?:number, maxDirs?:number, includeRoot?:boolean}} options
- *   includeRoot=false 时把根目录视为「已经单独处理过」，继续深入其中寻找嵌套仓库。
+ * @param {{maxRepos?:number, maxDirs?:number, includeRoot?:boolean, ignoredPaths?:string[]}} options
  * @returns {Promise<{repos: Array<{path:string, depth:number}>, truncated: boolean, scanned: number}>}
  */
 export async function discoverRepos(projectRoot, options = {}) {
-  const { maxDepth = 4, maxRepos = 24, maxDirs = 8000, includeRoot = true } = options
+  const { maxRepos = 24, maxDirs = 8000, includeRoot = true, ignoredPaths = [] } = options
   const repos = []
-  const queue = [{ dir: projectRoot, depth: 0 }]
-  /** 已经进入过的链接目标（realpath），用来阻断环形联接。 */
-  const linkedReal = new Set()
-  const rootReal = await realpathOrNull(projectRoot)
-  if (rootReal !== null) linkedReal.add(rootReal)
-  let scanned = 0
+  const root = path.resolve(projectRoot)
+  const rules = ignoredPaths.filter((value) => typeof value === 'string' && value.trim() !== '')
+    .map((value) => path.resolve(root, value))
+  const matches = (candidate, paths) => paths.some((rule) => sameOrBelow(rule, candidate))
+  if (matches(root, rules)) return { repos, truncated: false, scanned: 0 }
 
-  while (queue.length > 0) {
-    if (repos.length >= maxRepos || scanned >= maxDirs) {
-      return { repos, truncated: true, scanned }
-    }
-    const { dir, depth } = queue.shift()
+  // 保留规则的字面路径；解析成功时也匹配真实路径，以便规则可指向别名或目标。
+  const realRules = []
+  for (const rule of rules) {
+    const real = await realpathOrNull(rule)
+    if (real !== null) realRules.push(real)
+  }
+  const allRules = [...rules, ...realRules]
+  const rootReal = await realpathOrNull(root)
+  if (matches(root, realRules) || (rootReal !== null && matches(rootReal, allRules))) {
+    return { repos, truncated: false, scanned: 0 }
+  }
+
+  if (maxRepos <= 0 || maxDirs <= 0) return { repos, truncated: true, scanned: 0 }
+  let scanned = 0
+  if (includeRoot) {
     scanned += 1
-    if (hasOwnGitDir(dir)) {
-      if (depth > 0 || includeRoot) {
-        repos.push({ path: normalizeSlashes(dir), depth })
-        continue
-      }
-      // depth === 0 && !includeRoot：根已单独处理，继续往下找嵌套仓库
-    }
-    if (depth >= maxDepth) continue
-    let dirents
-    try {
-      dirents = await readdir(dir, { withFileTypes: true })
-    } catch {
+    if (hasOwnGitDir(root)) repos.push({ path: normalizeSlashes(root), depth: 0 })
+  }
+
+  let dirents
+  try {
+    dirents = await readdir(root, { withFileTypes: true })
+  } catch {
+    return { repos, truncated: false, scanned }
+  }
+  const seenLinks = new Set()
+  for (const dirent of dirents) {
+    const name = dirent.name
+    if (name.startsWith('.') || SKIP_DIRS.has(process.platform === 'win32' ? name.toLowerCase() : name)) continue
+    if (!dirent.isDirectory() && !dirent.isSymbolicLink()) continue
+    const child = path.join(root, name)
+    if (matches(child, allRules)) continue
+    if (dirent.isSymbolicLink()) {
+      const real = await realpathOrNull(child)
+      if (real === null || matches(real, allRules) || sameOrBelow(real, rootReal ?? root)) continue
+      const realKey = process.platform === 'win32' ? real.toLowerCase() : real
+      if (seenLinks.has(realKey)) continue
+      const info = await statOrNull(real)
+      if (!info?.isDirectory()) continue
+      seenLinks.add(realKey)
+    } else if (allRules.length > 0 && rootReal !== null && matches(path.join(rootReal, name), allRules)) {
+      // 项目本身也可能是联接 / 符号链接；匹配真实根下的普通直接子目录。
       continue
     }
-    for (const dirent of dirents) {
-      if (SKIP_DIRS.has(dirent.name)) continue
-      if (dirent.name.startsWith('.')) continue
-      const child = path.join(dir, dirent.name)
-      if (dirent.isDirectory()) {
-        queue.push({ dir: child, depth: depth + 1 })
-        continue
-      }
-      // 目录联接 / 符号链接：readdir 不会把它报成目录，必须自己跟进去
-      if (!dirent.isSymbolicLink()) continue
-      const info = await statOrNull(child)
-      if (info === null || !info.isDirectory()) continue
-      const real = await realpathOrNull(child)
-      if (real === null || linkedReal.has(real)) continue
-      // 链接指向上级目录（例如 C:\ 或项目根的父目录）时一定会绕回来重复扫描，直接跳过
-      if (rootReal !== null) {
-        const back = path.relative(real, rootReal)
-        if (back !== '' && !back.startsWith('..') && !path.isAbsolute(back)) continue
-      }
-      linkedReal.add(real)
-      queue.push({ dir: child, depth: depth + 1 })
-    }
+
+    if (repos.length >= maxRepos || scanned >= maxDirs) return { repos, truncated: true, scanned }
+    scanned += 1
+    if (hasOwnGitDir(child)) repos.push({ path: normalizeSlashes(child), depth: 1 })
   }
   return { repos, truncated: false, scanned }
 }
@@ -1256,7 +1290,8 @@ async function indexHasChanges(repoRoot, signal) {
  * 规则（与 VS Code 的 smart commit 一致）：
  *  - 索引里有内容 → 只提交已暂存的部分，未暂存的改动留在工作区；
  *  - 索引是空的、但工作区有改动 → 先把全部改动（含未跟踪文件）暂存，再提交。
- * 两边都没有改动时报 `nothing-to-commit`，而不是让 git 用一句 "nothing to commit" 失败。
+ * 两边都没有改动时报 `nothing-to-commit`；唯一例外是已解决冲突的 MERGE_HEAD，
+ * 即使索引与 HEAD 相同，也允许用户显式提交完成合并。
  */
 export async function commitIndex(repoRoot, message, options = {}) {
   if (typeof message !== 'string' || message.trim() === '') {
@@ -1275,7 +1310,9 @@ export async function commitIndex(repoRoot, message, options = {}) {
   }
 
   let includedUnstaged = false
-  if (!(await indexHasChanges(repoRoot, signal))) {
+  // 解决冲突选择 HEAD 内容时索引可与 HEAD 完全相同，仍需显式提交以完成双亲合并。
+  const resolvedMerge = existsSync(path.join(await readGitDir(repoRoot, signal), 'MERGE_HEAD'))
+  if (!(await indexHasChanges(repoRoot, signal)) && !resolvedMerge) {
     // 没有暂存：把工作区改动全部加入索引（-A 覆盖修改、删除与未跟踪文件）
     await runGit(repoRoot, ['add', '-A', '--', '.'], { signal })
     if (!(await indexHasChanges(repoRoot, signal))) {
@@ -1558,6 +1595,105 @@ export async function pushBranch(repoRoot, options = {}) {
 
   const after = await readHead(repoRoot)
   return { branch: after.branch, head: after.head, upstream: after.upstream, output: result.stderr }
+}
+
+/**
+ * 日常同步：只同步 origin 的同名分支，不变基、不 stash、不强推、不自动重试。
+ * hooks 与既有 commit/push 流程一致，照常执行；--no-edit 禁止合并时弹编辑器。
+ * 成功返回 HEAD 信息及各阶段输出；失败保留原 GitError，details.stage 标明失败阶段，
+ * details.merged 表示本地已成功完成合并（不代表已经推送）。冲突保留现场，交给用户解决并提交。
+ * @param {string} repoRoot
+ * @param {{signal?: AbortSignal, timeoutMs?: number}} options 网络阶段超时默认 5 分钟
+ */
+export async function 同步分支(repoRoot, options = {}) {
+  const { signal, timeoutMs = PUSH_TIMEOUT_MS } = options
+  let 阶段 = 'preflight'
+  let 分支 = null
+  let 原提交 = null
+  let 已合并 = false
+  let 已推送 = false
+  const 阶段输出 = {}
+  const 输出文本 = (结果) => [结果.stdout.toString('utf8').trim(), 结果.stderr].filter(Boolean).join('\n')
+  const 复验 = async (预期提交) => {
+    const 当前分支 = await runGit(repoRoot, ['symbolic-ref', '--short', '-q', 'HEAD'], { signal, allowFailure: true })
+    const 当前提交 = await runGit(repoRoot, ['rev-parse', '--verify', 'HEAD'], { signal })
+    if (当前分支.code !== 0 || 当前分支.stdout.toString('utf8').trim() !== 分支
+      || 当前提交.stdout.toString('utf8').trim() !== 预期提交) {
+      throw new GitError('sync-state-changed', '同步期间分支或 HEAD 已改变，已停止；请检查当前仓库后重新同步')
+    }
+    const 进行中 = readInProgress(await readGitDir(repoRoot, signal))
+    if (进行中 !== null) throw new GitError('operation-in-progress', '同步期间出现未完成的 ' + 进行中 + ' 操作，已停止', { inProgress: 进行中 })
+    const 工作区 = await readWorkingEntries(repoRoot, signal)
+    if (工作区.files.length > 0 || 工作区.truncated) throw new GitError('dirty-worktree', '同步期间出现未提交的改动，已停止；不会自动暂存或丢弃改动')
+  }
+  try {
+    const 当前 = await runGit(repoRoot, ['symbolic-ref', '--short', '-q', 'HEAD'], { signal, allowFailure: true })
+    if (当前.code === 1) throw new GitError('detached-head', '当前不在任何分支上：先切到一个分支再同步')
+    if (当前.code !== 0) throw new GitError('git-failed', 当前.stderr || '无法读取当前分支', { code: 当前.code })
+    分支 = 当前.stdout.toString('utf8').trim()
+    const 提交 = await runGit(repoRoot, ['rev-parse', '--verify', '--quiet', 'HEAD'], { signal, allowFailure: true })
+    if (提交.code === 1) throw new GitError('unborn', '还没有任何提交：先提交一次再同步')
+    if (提交.code !== 0) throw new GitError('git-failed', 提交.stderr || '无法读取 HEAD', { code: 提交.code })
+    原提交 = 提交.stdout.toString('utf8').trim()
+    if ((await readRemoteUrl(repoRoot, { signal })) === null) {
+      throw new GitError('no-remote', '这个仓库没有配置远端（origin）')
+    }
+    const 进行中 = readInProgress(await readGitDir(repoRoot, signal))
+    if (进行中 !== null) {
+      throw new GitError('operation-in-progress', '有 ' + 进行中 + ' 操作尚未完成：请先解决并提交，或自行中止后再同步', { inProgress: 进行中 })
+    }
+    const 工作区 = await readWorkingEntries(repoRoot, signal)
+    if (工作区.files.length > 0 || 工作区.truncated) {
+      throw new GitError('dirty-worktree', '工作区或暂存区有未提交的改动：请先提交后再同步')
+    }
+    // fetch 前保留引用/上游证据：即使没用 -u 推送过，也不能在 prune 后误当首次推送。
+    const 原状态 = await remoteSyncState(repoRoot, 分支, 'origin', { signal })
+    阶段 = 'fetch'
+    阶段输出.fetch = 输出文本(await runGit(repoRoot, ['fetch', 'origin', '--prune'], { signal, timeoutMs }))
+    const 新状态 = await remoteSyncState(repoRoot, 分支, 'origin', { signal })
+    if (新状态.state === 'remote-deleted' || (新状态.state === 'never-pushed' && 原状态.state !== 'never-pushed')) {
+      throw new GitError('remote-deleted', 'origin/' + 分支 + ' 已被删除：不会重新创建远端分支，请使用已有的分支收尾操作')
+    }
+    阶段 = 'merge'
+    await 复验(原提交)
+    let 合并提交 = 原提交
+    if (新状态.state !== 'never-pushed') {
+      try {
+        阶段输出.merge = 输出文本(await runGit(repoRoot,
+          ['-c', 'merge.ff=true', 'merge', '--no-edit', '--no-autostash', 'refs/remotes/origin/' + 分支], { signal, timeoutMs }))
+      } catch (错误) {
+        if (错误 instanceof GitError && ['aborted', 'timeout'].includes(错误.code)) throw 错误
+        // 只把真实未合并索引识别成冲突，签名/hook/其它失败仍保留 git 原话与错误码。
+        const 未合并 = await runGit(repoRoot, ['ls-files', '--unmerged', '-z'])
+        if (未合并.stdout.length > 0) {
+          throw new GitError('sync-conflict', '同步合并发生冲突，尚未推送：请解决冲突后通过提交完成合并，再同步。原始错误：' + 错误.message, 错误.details)
+        }
+        throw 错误
+      }
+      已合并 = true
+      合并提交 = (await runGit(repoRoot, ['rev-parse', '--verify', 'HEAD'], { signal })).stdout.toString('utf8').trim()
+    }
+    阶段 = 'push'
+    await 复验(合并提交)
+    // 固定本次已确认的提交，避免 pre-push hook 或外部切分支令动态 HEAD 推送错误内容。
+    阶段输出.push = 输出文本(await runGit(repoRoot, ['push', '-u', 'origin', 合并提交 + ':refs/heads/' + 分支], { signal, timeoutMs }))
+    已推送 = true
+    阶段 = 'upstream'
+    // SHA refspec 的 -u 不会设置本地分支上游，成功后显式设置原分支（不依赖当前 HEAD）。
+    await runGit(repoRoot, ['branch', '--set-upstream-to=origin/' + 分支, 分支], { signal })
+    return {
+      branch: 分支, head: 合并提交.slice(0, 7), upstream: 'origin/' + 分支,
+      previousHead: 原提交, merged: 已合并, pushed: true,
+      output: Object.values(阶段输出).filter(Boolean).join('\n'), outputs: 阶段输出
+    }
+  } catch (错误) {
+    if (错误 instanceof GitError) {
+      错误.details = { ...错误.details, stage: 阶段, branch: 分支, previousHead: 原提交, merged: 已合并, pushed: 已推送, outputs: 阶段输出 }
+      if (已推送) 错误.message = '远端已同步，但设置本地上游失败。原始错误：' + 错误.message
+      if (阶段 === 'push' && 已合并) 错误.message = '本地已完成合并，但推送未成功；本地合并已保留。原始错误：' + 错误.message
+    }
+    throw 错误
+  }
 }
 
 /** 远端的默认分支（`refs/remotes/origin/HEAD` 指向的那个）。没配置就是 null，不去猜 main/master。 */

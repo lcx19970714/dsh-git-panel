@@ -35,6 +35,7 @@ export function CommitBox(props) {
     message,
     stagedCount,
     changeCount,
+    mergePending,
     busy,
     generating,
     elapsedMs,
@@ -51,7 +52,7 @@ export function CommitBox(props) {
   useAutoGrow(inputRef, message, { min: COMMIT_INPUT_MIN_HEIGHT, max: COMMIT_INPUT_MAX_HEIGHT })
 
   const hasMessage = message.trim() !== ''
-  const hasChanges = changeCount > 0
+  const hasChanges = changeCount > 0 || mergePending === true
   // 有改动 + 有说明就能提交：没有暂存时，提交会先把全部改动暂存（smart commit）
   const canCommit = hasMessage && hasChanges && busy !== true && generating !== true
   // 说明为空时不渲染提交按钮：用户还没东西可提交，不要给一个永远点不动的图标。
@@ -73,6 +74,9 @@ export function CommitBox(props) {
   } else if (busy) {
     statusKind = 'busy'
     statusText = t('commit.submitting')
+  } else if (mergePending === true) {
+    statusKind = 'hint'
+    statusText = t('commit.hintMerge')
   } else if (!hasChanges) {
     statusKind = 'hint'
     statusText = t('commit.hintNoChanges')
@@ -128,9 +132,9 @@ export function CommitBox(props) {
             'data-dgp-commit': 'submit',
             disabled: canCommit !== true,
             title: canCommit
-              ? t('commit.submit')
+              ? t(mergePending === true ? 'commit.completeMerge' : 'commit.submit')
               : (busy ? t('commit.submitting') : (generating ? t('commit.generating') : t('commit.hintNoChanges'))),
-            'aria-label': t('commit.submit'),
+            'aria-label': t(mergePending === true ? 'commit.completeMerge' : 'commit.submit'),
             onClick: () => {
               onCommit()
             }

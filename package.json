@@ -50,5 +50,8 @@
     "build": "node build/build-client.mjs",
     "check": "node --check index.js && node build/build-client.mjs --check",
     "test": "node test/run.mjs"
+  },
+  "dependencies": {
+    "pdfjs-dist": "6.5.438"
   }
 }

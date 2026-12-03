@@ -139,7 +139,26 @@ export function createRemotes(deps) {
     return { accounts: (await listAccounts()).accounts }
   }
 
-  return {
+  // 在账号边界附加安全上下文：只携带身份与状态，不把凭据放入 RPC 错误。
+  const withAccount = (operation) => async (input, options) => {
+    try {
+      return await operation(input, options)
+    } catch (error) {
+      const id = input.accountId ?? input.id
+      if (typeof id === 'string') {
+        error.details = { ...(error.details ?? {}), accountId: id, provider: id.split(':')[0] }
+        // 变更页不必预先加载账号列表，也能说明这次真正使用的是哪个账号。
+        try {
+          const { account } = await repos.findAccount(id)
+          error.details.accountLabel = account.label || account.login
+          error.details.accountLogin = account.login
+        } catch { /* 账号不存在时仍保留请求的安全 id，不改写原始错误 */ }
+      }
+      throw error
+    }
+  }
+
+  const api = {
     listAccounts,
     addAccount,
     updateAccount,
@@ -147,6 +166,7 @@ export function createRemotes(deps) {
     removeAccount,
     listRepos: repos.listRepos,
     repoDetail: repos.repoDetail,
+    mergedPulls: repos.mergedPulls,
     remoteBranches: repos.remoteBranches,
     deleteRemoteBranch: repos.deleteBranch,
     pullCounts: repos.pullCounts,
@@ -165,4 +185,8 @@ export function createRemotes(deps) {
     findPullForBranch: pulls.findPullForBranch,
     mergePull: pulls.mergePull
   }
+  for (const key of Object.keys(api)) {
+    if (!['listAccounts', 'addAccount', 'readToken'].includes(key)) api[key] = withAccount(api[key])
+  }
+  return api
 }

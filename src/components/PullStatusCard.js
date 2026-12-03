@@ -8,6 +8,7 @@
  *  - 有 PR：状态、未读反馈、最近评论、查看/刷新
  */
 import { h } from '../platform.js'
+import { RemoteFailure } from './RemoteFailure.js'
 import { Icon } from '../ui/Icon.js'
 
 function statusOf(pull, gate) {
@@ -28,7 +29,8 @@ export function PullStatusCard(props) {
 
   if (card.error !== null) {
     return h('div', { className: 'dgp-pr-card', 'data-dgp-pr-card': 'error' },
-      h('p', { className: 'dgp-detail-failure', 'data-dgp-pr-card': 'error-message' }, card.error),
+      h('p', { className: 'dgp-detail-failure', 'data-dgp-pr-card': 'error-message', role: 'alert' }, card.error),
+      h(RemoteFailure, { details: card.errorDetails, accounts: source.accounts, onReauthenticate: source.onReauthenticate, t, marker: 'data-dgp-pr-card' }),
       h('button', {
         type: 'button',
         className: 'dgp-btn',

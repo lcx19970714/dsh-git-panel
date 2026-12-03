@@ -164,6 +164,28 @@ test('readDiff 未跟踪文件整篇新增', async () => {
   assert.equal(diff.hunks[0].lines[0].text, '- buy milk')
 })
 
+test('readDiff 新增文件：整篇新增、空文件零行、暂存版本独立于工作区', async () => {
+  const root = mkdtempSync(path.join(os.tmpdir(), 'dgp-added-diff-'))
+  await runGit(root, ['init', '-q'])
+  writeFileSync(path.join(root, 'new.md'), 'first line\n++ literal plus signs\n')
+  writeFileSync(path.join(root, 'empty.md'), '')
+  for (const options of [{ untracked: true }, { staged: true }]) {
+    if (options.staged) {
+      await runGit(root, ['add', '--', 'new.md', 'empty.md'])
+      writeFileSync(path.join(root, 'new.md'), 'not staged\n')
+    }
+    const diff = await readDiff(root, 'new.md', options)
+    assert.equal(diff.newFile, true)
+    assert.deepEqual(diff.stats, { adds: 2, dels: 0 })
+    assert.deepEqual(diff.hunks.flatMap((hunk) => hunk.lines.map(({ kind, text }) => [kind, text])),
+      [['add', 'first line'], ['add', '++ literal plus signs']])
+    const empty = await readDiff(root, 'empty.md', options)
+    assert.equal(empty.newFile, true)
+    assert.deepEqual(empty.stats, { adds: 0, dels: 0 })
+    assert.deepEqual(empty.hunks, [])
+  }
+})
+
 test('readDiff 二进制', async () => {
   const diff = await readDiff(fixture, 'assets/logo.bin', { staged: false })
   assert.equal(diff.kind, 'binary')
@@ -210,11 +232,10 @@ test('listDirectory 目录优先 + 自然序', async () => {
   if (lastDir !== -1) assert.ok(lastDir < firstFile, '目录应排在文件之前')
 })
 
-test('discoverRepos 找到项目内嵌仓库', async () => {
+test('discoverRepos 不自动发现位于二级子目录的仓库', async () => {
   const scan = await discoverRepos(fixture, { includeRoot: false })
-  assert.equal(scan.truncated, false, '没到上限时不应报告截断')
-  assert.equal(scan.repos.length, 1, '应只发现 1 个内嵌仓库，实际：' + JSON.stringify(scan.repos))
-  assert.ok(scan.repos[0].path.toLowerCase().endsWith('packages/sub-repo'), '实际：' + scan.repos[0].path)
+  assert.equal(scan.truncated, false, '忽略二级子目录不算扫描截断')
+  assert.deepEqual(scan.repos, [])
 })
 
 test('discoverRepos includeRoot=true 时把根本身作为仓库', async () => {

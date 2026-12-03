@@ -335,8 +335,8 @@ export function DiffView(props) {
     } else if (hunks.length === 0) {
       const renamed = entry !== null && entry.oldPath !== null && entry.oldPath !== undefined
       let title = t('viewer.noChanges')
-      if (renamed) title = t('viewer.renameOnly')
-      else if (diff.newFile === true) title = t('viewer.newFile')
+      if (diff.newFile === true) title = t('viewer.newEmptyFile')
+      else if (renamed) title = t('viewer.renameOnly')
       bodyNode = h(EmptyState, {
         icon: stateIcon(diff.newFile === true ? 'plus' : 'file-diff'),
         title,

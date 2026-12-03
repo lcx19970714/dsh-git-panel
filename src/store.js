@@ -30,6 +30,8 @@ const DEFAULTS = {
   collapsedGroups: {},
   /** 「储存库」区域的展开状态（只在有多个仓库时出现）。 */
   repositoriesOpen: true,
+  /** 是否在「储存库」列表中同时列出已隐藏的仓库。 */
+  repositoriesShowHidden: false,
   /** 变更列表显示方式：list = 一行一个文件（文件名 + 弱化路径），tree = 按文件夹展开。 */
   changesView: 'list',
   /** 未跟踪文件：merge = 并进「未暂存」（VS Code 行为），separate = 单列「未跟踪」组。 */
@@ -65,6 +67,7 @@ function sanitize(input) {
     out.leftWidth = Math.min(720, Math.max(180, Math.round(input.leftWidth)))
   }
   if (typeof input.repositoriesOpen === 'boolean') out.repositoriesOpen = input.repositoriesOpen
+  if (typeof input.repositoriesShowHidden === 'boolean') out.repositoriesShowHidden = input.repositoriesShowHidden
   if (CHANGES_VIEWS.includes(input.changesView)) out.changesView = input.changesView
   if (UNTRACKED_MODES.includes(input.untrackedMode)) out.untrackedMode = input.untrackedMode
   if (typeof input.postCommitPush === 'boolean') out.postCommitPush = input.postCommitPush

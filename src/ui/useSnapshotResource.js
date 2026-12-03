@@ -80,6 +80,8 @@ export function useSnapshotResource(options) {
       apply({
         loading: false,
         error: describeError(error, tRef.current),
+        errorCode: error?.code ?? null,
+        errorDetails: error?.details ?? null,
         data: keepOnError ? previousData : null
       })
       return null

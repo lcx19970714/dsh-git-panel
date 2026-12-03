@@ -27,6 +27,7 @@ export const useLayoutEffect = react.useLayoutEffect
 export const useMemo = react.useMemo
 export const useCallback = react.useCallback
 export const useRef = react.useRef
+export const useId = react.useId
 
 /** apply(ctx) 时写入一次；api.js 用它取 connection 服务。 */
 let pluginContext = null

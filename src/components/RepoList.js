@@ -1,23 +1,13 @@
 /**
  * src/components/RepoList.js —— 「储存库」区域（VS Code 的 Repositories）
  *
- * 结构：
- *   div.dgp-repolist
- *   ├─ div.dgp-repolist-head
- *   │  ├─ button.dgp-repolist-toggle   ← 折叠/展开，带数量
- *   │  ├─ button[data-dgp-repolist-hidden] ← 有隐藏仓库时才出现：展开/收起它们
- *   │  └─ button[data-action=add-root] ← 添加外部仓库
- *   ├─ ul.dgp-level
- *   │  └─ li > div.dgp-row-wrap
- *   │     ├─ button.dgp-repo-row[data-dgp-repo][data-hidden] ← 只选中该仓库，不打开分支菜单
- *   │     ├─ span.dgp-repo-stats[data-dgp-repo-stats]        ← 改动文件数 + 增删行数（有改动才出现）
- *   │     ├─ button.dgp-repo-branch[data-dgp-branch] ← 贴在行的最右侧；只有点它才打开分支菜单
- *   │     └─ AddRootForm / 分支菜单（菜单里也能隐藏 / 取消隐藏 / 移除）
+ * 标题栏控制折叠、显示范围和添加；仓库行右键处理可见性，分支按钮保留 Git 操作。
  *
  * 分支菜单的取数、切换与创建都通过 props 交给 Panel：这里只负责交互与错误呈现，
  * 切换失败（例如本地改动会被覆盖）原样显示 git 的话，让用户自己决定怎么处理。
  */
 import { h, useRef, useState } from '../platform.js'
+import { usePref } from '../store.js'
 import { Icon } from '../ui/Icon.js'
 import { MenuItem, MenuLabel, PopupMenu } from '../ui/Menu.js'
 import { AddRootForm } from './AddRootForm.js'
@@ -98,19 +88,20 @@ const PROGRESS_KEYS = {
 const BRANCH_FILTER_THRESHOLD = 8
 
 export function RepoList(props) {
-  const { roots, activeRootId, open, stats, onToggleOpen, onSelect, onAdd, onHide, onUnhide, onRemove, onLoadBranches, onSwitchBranch, onTrackBranch, onPullBranch, onFetchBranches, onCreateBranch, t } = props
+  const { roots, activeRootId, open, stats, onToggleOpen, onSelect, onOpenFiles, onAdd, onHide, onUnhide, onRemove, onLoadBranches, onSwitchBranch, onTrackBranch, onPullBranch, onFetchBranches, onCreateBranch, t } = props
   const [formOpen, setFormOpen] = useState(false)
-  /** 已隐藏的仓库默认收起；这里只记「要不要放出来看」，持久化的是隐藏列表本身。 */
-  const [showHidden, setShowHidden] = useState(false)
+  const [showHidden, setShowHidden] = usePref('repositoriesShowHidden')
+  const [contextMenu, setContextMenu] = useState(null)
+  const [rootActionError, setRootActionError] = useState(null)
+  const actionPending = useRef(false)
+  const filterRef = useRef(null)
   const [branchMenu, setBranchMenu] = useState(null)
   /** 菜单世代号：晚到的响应只能写回「发起它的那一次打开」的菜单。 */
   const menuSeqRef = useRef(0)
 
-  if (roots.length === 0) return null
-
   const visibleRoots = roots.filter((root) => root.hidden !== true)
-  const hiddenRoots = roots.filter((root) => root.hidden === true)
-  const listedRoots = showHidden ? visibleRoots.concat(hiddenRoots) : visibleRoots
+  const hiddenCount = roots.length - visibleRoots.length
+  const listedRoots = showHidden ? roots : visibleRoots
 
   const closeForm = () => setFormOpen(false)
   const closeBranches = () => setBranchMenu(null)
@@ -121,6 +112,7 @@ export function RepoList(props) {
    * 否则「点 A 建分支 → 关掉 → 再打开 A → 旧响应落地」会把旧错误/旧列表画上去。
    */
   const openBranches = (root, rect) => {
+    setContextMenu(null)
     menuSeqRef.current += 1
     setBranchMenu(emptyBranchMenu(root, rect, menuSeqRef.current))
   }
@@ -140,18 +132,50 @@ export function RepoList(props) {
     setBranchMenu((previous) => (previous !== null && previous.seq === menu.seq ? null : previous))
   }
 
-  /** 隐藏 / 取消隐藏 / 移除：都从分支菜单触发，执行后关掉菜单；失败就把菜单重开在最上面报错。 */
-  const runRootAction = (handler, root) => {
+  const closeContext = (restoreFocus) => {
+    const trigger = contextMenu?.trigger
+    if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true })
+    setContextMenu(null)
+  }
+
+  const openContext = (root, trigger, point) => {
     closeBranches()
-    handler(root).catch((error) => {
-      menuSeqRef.current += 1
-      setBranchMenu({
-        ...emptyBranchMenu(root, null, menuSeqRef.current),
-        loading: false,
-        error: error.message
-      })
+    setContextMenu({ rootId: root.id, trigger, rect: point ?? trigger.getBoundingClientRect() })
+  }
+
+  const runRootAction = async (handler, root, focusFilter = false) => {
+    if (actionPending.current) return
+    actionPending.current = true
+    closeBranches()
+    closeContext(!focusFilter)
+    if (focusFilter) filterRef.current?.focus({ preventScroll: true })
+    setRootActionError(null)
+    try {
+      await handler(root)
+    } catch (error) {
+      setRootActionError(t('roots.actionFailed', { message: error.message }))
+    } finally {
+      actionPending.current = false
+    }
+  }
+
+  const visibilityItem = (root, fromContext = false) => {
+    const hidden = root.hidden === true
+    const label = t(hidden ? 'roots.unhide' : 'roots.hide')
+    return h(MenuItem, {
+      icon: hidden ? 'eye' : 'eye-off',
+      label,
+      title: hidden ? label : t('roots.hideHint'),
+      dataKey: hidden ? 'repo-unhide' : 'repo-hide',
+      onClick: () => runRootAction(hidden ? onUnhide : onHide, root, !fromContext || (!hidden && !showHidden))
     })
   }
+
+  const contextRoot = open ? listedRoots.find((root) => root.id === contextMenu?.rootId) : undefined
+  const contextNode = contextRoot === undefined ? null : h(PopupMenu, {
+    open: true, context: true, anchorRect: contextMenu.rect, onClose: closeContext,
+    label: t('roots.actions', { name: contextRoot.name })
+  }, h(MenuLabel, null, contextRoot.name), visibilityItem(contextRoot, true))
 
   const loadBranches = (root, rect) => {
     openBranches(root, rect)
@@ -457,24 +481,8 @@ export function RepoList(props) {
       branchMenu.error === null || branchMenu.blocked !== null
         ? null
         : h(MenuLabel, null, t('branch.failed', { message: branchMenu.error })),
-      branchMenu.root.kind === 'primary'
-        ? null
-        : h('div', { className: 'dgp-menu-sep', role: 'separator' }),
-      branchMenu.root.kind === 'primary'
-        ? null
-        : (branchMenu.root.hidden === true
-          ? h(MenuItem, {
-            icon: 'eye',
-            label: t('roots.unhide', { name: branchMenu.root.name }),
-            dataKey: 'repo-unhide',
-            onClick: () => runRootAction(onUnhide, branchMenu.root)
-          })
-          : h(MenuItem, {
-            icon: 'eye-off',
-            label: t('roots.hide', { name: branchMenu.root.name }),
-            dataKey: 'repo-hide',
-            onClick: () => runRootAction(onHide, branchMenu.root)
-          })),
+      h('div', { className: 'dgp-menu-sep', role: 'separator' }),
+      visibilityItem(branchMenu.root),
       branchMenu.root.kind === 'extra'
         ? h(MenuItem, {
           icon: 'trash',
@@ -531,33 +539,50 @@ export function RepoList(props) {
       h('span', { className: 'dgp-caret', 'data-open': open ? 'true' : 'false' },
         h(Icon, { name: 'chevron-right', size: 12 })),
       h('span', { className: 'dgp-repolist-title' }, t('roots.title')),
-      h('span', { className: 'dgp-group-count' }, String(visibleRoots.length))),
-      hiddenRoots.length === 0
-        ? null
-        : h('button', {
+      h('span', { className: 'dgp-group-count' }, String(listedRoots.length))),
+      h('div', { className: 'dgp-repolist-actions' },
+        h('button', {
+          type: 'button',
+          ref: filterRef,
+          className: 'dgp-iconbtn dgp-repolist-filter',
+          'data-dgp-repolist-hidden': String(showHidden),
+          'aria-pressed': showHidden,
+          title: t('roots.filterHint', { count: hiddenCount, mode: t(showHidden ? 'roots.showAll' : 'roots.showVisible') }),
+          onClick: () => {
+            setShowHidden(!showHidden)
+            if (!open) onToggleOpen()
+          }
+        }, h(Icon, { name: 'eye', size: 14 }), t('roots.showAll')),
+        h('button', {
           type: 'button',
           className: 'dgp-iconbtn',
-          style: { width: 22, height: 22, gap: 2 },
-          'data-dgp-repolist-hidden': showHidden ? 'true' : 'false',
-          'aria-pressed': showHidden,
-          title: t(showHidden ? 'roots.hiddenCollapse' : 'roots.hiddenShow', { count: hiddenRoots.length }),
-          'aria-label': t(showHidden ? 'roots.hiddenCollapse' : 'roots.hiddenShow', { count: hiddenRoots.length }),
-          onClick: () => setShowHidden((previous) => !previous)
-        },
-        h(Icon, { name: showHidden ? 'eye-off' : 'eye', size: 14 }),
-        h('span', { className: 'dgp-repolist-hidden-count' }, String(hiddenRoots.length))),
-      h('button', {
-        type: 'button',
-        className: 'dgp-iconbtn',
-        style: { width: 22, height: 22 },
-        'data-action': 'add-root',
-        title: t('toolbar.addRoot'),
-        'aria-label': t('toolbar.addRoot'),
-        onClick: () => setFormOpen((previous) => !previous)
-      }, h(Icon, { name: 'plus', size: 14 }))),
+          'data-action': 'add-root',
+          'aria-expanded': open && formOpen,
+          title: t('toolbar.addRoot'),
+          'aria-label': t('toolbar.addRoot'),
+          onClick: () => {
+            if (!open) onToggleOpen()
+            setFormOpen(!open || !formOpen)
+          }
+        }, h(Icon, { name: 'plus', size: 14 })))),
 
-    open
-      ? h('ul', { className: 'dgp-level dgp-repolist-rows', role: 'none' },
+    open && formOpen
+      ? h(AddRootForm, {
+        t,
+        onCancel: closeForm,
+        onAdd: async (dir) => {
+          await onAdd(dir)
+          setFormOpen(false)
+        }
+      })
+      : null,
+    rootActionError === null ? null : h('p', { className: 'dgp-inline-note dgp-repolist-note', 'data-tone': 'error', role: 'status' }, rootActionError),
+    open && hiddenCount > 0 && listedRoots.length === 0
+      ? h('p', { className: 'dgp-repolist-note', role: 'status' }, t('roots.allHidden'))
+      : null,
+
+    open && listedRoots.length > 0
+      ? h('ul', { className: 'dgp-level dgp-repolist-rows', role: 'list' },
         listedRoots.map((root) => {
           const hidden = root.hidden === true
           const hasBranch = root.branch !== null && root.branch !== ''
@@ -565,7 +590,20 @@ export function RepoList(props) {
             h('div', {
               className: 'dgp-row-wrap dgp-repo-wrap',
               'data-active': !hidden && root.id === activeRootId ? 'true' : 'false',
-              'data-hidden': hidden ? 'true' : undefined
+              'data-hidden': hidden ? 'true' : undefined,
+              onContextMenu: (event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                const trigger = event.target.closest?.('button') ?? event.currentTarget.querySelector('.dgp-repo-row')
+                const { clientX, clientY } = event
+                openContext(root, trigger, clientX || clientY ? { left: clientX, top: clientY, bottom: clientY } : null)
+              },
+              onKeyDown: (event) => {
+                if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                event.preventDefault()
+                event.stopPropagation()
+                openContext(root, event.target, null)
+              }
             },
             h('button', {
               type: 'button',
@@ -574,17 +612,25 @@ export function RepoList(props) {
               'data-active': !hidden && root.id === activeRootId ? 'true' : 'false',
               'data-hidden': hidden ? 'true' : undefined,
               'aria-current': !hidden && root.id === activeRootId ? 'true' : undefined,
-              title: root.path,
-              onClick: () => {
-                // 已隐藏的行不参与切换：先取消隐藏，才能重新成为当前仓库
-                if (hidden) return
-                onSelect(root)
+              title: hidden ? t('roots.actions', { name: root.name }) : t('roots.openFilesHint', { path: root.repoRoot }),
+              onDoubleClick: hidden ? undefined : () => onOpenFiles(root),
+              onKeyDown: (event) => {
+                if (hidden || event.key !== 'Enter' || !event.shiftKey) return
+                event.preventDefault()
+                onOpenFiles(root)
+              },
+              'aria-haspopup': hidden ? 'menu' : undefined,
+              'aria-expanded': hidden ? contextRoot?.id === root.id : undefined,
+              onClick: (event) => {
+                if (hidden) openContext(root, event.currentTarget, null)
+                else onSelect(root)
               }
             },
-            h(Icon, { name: 'git-branch', size: 14 }),
-            h('span', { className: 'dgp-name dgp-oneline' }, root.name)),
+            h(Icon, { name: hidden ? 'eye-off' : 'git-branch', size: 14 }),
+            h('span', { className: 'dgp-name dgp-oneline' }, root.name),
+            hidden ? h('span', { className: 'dgp-repo-hidden-label' }, t('roots.hiddenTag')) : null),
             // 改动规模：有改动才出现，没有改动时保持行安静
-            renderStats(root),
+            hidden ? null : renderStats(root),
             // 分支按钮是所有仓库操作（分支 / 拉取 / 隐藏 / 移除）的入口
             h('button', {
               type: 'button',
@@ -602,16 +648,5 @@ export function RepoList(props) {
       )
       : null,
 
-    open && formOpen
-      ? h(AddRootForm, {
-        t,
-        onCancel: closeForm,
-        onAdd: async (dir) => {
-          await onAdd(dir)
-          setFormOpen(false)
-        }
-      })
-      : null,
-
-    branchMenuNode)
+    branchMenuNode, contextNode)
 }

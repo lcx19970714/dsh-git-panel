@@ -156,7 +156,7 @@ const github = {
   // 删分支：GitHub 删的是 ref，分支名整段编码（'/' → '%2F'），否则会被当成多级 ref
   branchDeletePath: (name) => '/git/refs/heads/' + encodeURIComponent(name),
   pullPath: (number) => '/pulls/' + number,
-  pullListPath: (pageSize) => '/pulls?state=open&per_page=' + pageSize,
+  pullListPath: (pageSize, state = 'open') => '/pulls?state=' + state + '&per_page=' + pageSize,
   issueListPath: (pageSize) => '/issues?state=open&per_page=' + pageSize,
   filesPath: (number) => '/pulls/' + number + '/files',
   // PR 在 GitHub 上是 issue，评论走 issues 接口
@@ -287,7 +287,7 @@ const gitee = {
   // 删分支：Gitee 的分支接口直接吃分支名，同样整段编码
   branchDeletePath: (name) => '/branches/' + encodeURIComponent(name),
   pullPath: (number) => '/pulls/' + number,
-  pullListPath: (pageSize) => '/pulls?state=open&per_page=' + pageSize,
+  pullListPath: (pageSize, state = 'open') => '/pulls?state=' + state + '&per_page=' + pageSize,
   issueListPath: (pageSize) => '/issues?state=open&per_page=' + pageSize,
   filesPath: (number) => '/pulls/' + number + '/files',
   commentPath: (number) => '/pulls/' + number + '/comments',

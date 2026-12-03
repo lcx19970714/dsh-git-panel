@@ -122,7 +122,8 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
 .dgp-iconbtn[data-busy="true"] svg { animation: dgp-spin 1s linear infinite; }
 .dgp-iconbtn:focus-visible, .dgp-btn:focus-visible,
 .dgp-seg-btn:focus-visible, .dgp-input:focus-visible,
-.dgp-row:focus-visible, .dgp-group-head:focus-visible {
+.dgp-row:focus-visible, .dgp-group-head:focus-visible,
+.dgp-repolist-toggle:focus-visible, .dgp-menu-item:focus-visible {
   outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
   outline-offset: -1px;
 }
@@ -212,14 +213,35 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
 
 /* 「储存库」区域 */
 .dgp-repolist { display: flex; flex: none; flex-direction: column; padding-bottom: 2px; }
-.dgp-repolist-head { display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 2px; }
+.dgp-repolist-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-inline: 6px;
+  padding-block: 4px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+.dgp-repolist-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-inline-start: auto; }
+.dgp-repolist-actions > .dgp-iconbtn {
+  inline-size: auto;
+  block-size: auto;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  font: inherit;
+  font-size: 11px;
+}
+.dgp-repolist-actions > .dgp-repolist-filter { gap: 4px; padding-inline: 6px; }
+.dgp-repolist-filter[aria-pressed="true"] { color: var(--dsw-alias-state-business-primary); }
+.dgp-repolist-filter[aria-pressed="true"] .dgp-ico { stroke-width: 2.5; }
+.dgp-repolist-note { margin: 4px 6px; padding: 4px; color: var(--dsw-alias-label-secondary); font-size: 12px; overflow-wrap: anywhere; }
 .dgp-repolist-toggle {
   display: flex;
   flex: 1 1 auto;
   align-items: center;
   gap: 4px;
   min-width: 0;
-  height: 22px;
+  min-block-size: 24px;
   padding: 0 4px;
   border: 0;
   border-radius: var(--dsw-radius-xs);
@@ -234,18 +256,12 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
 }
 .dgp-repolist-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
 .dgp-repolist-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.dgp-repolist-rows { padding-bottom: 4px; }
+.dgp-repolist-rows { padding-block: 4px; }
 .dgp-repo-row { min-height: 26px; padding-top: 3px; padding-bottom: 3px; }
 .dgp-repo-row > .dgp-ico { color: var(--dsw-alias-label-tertiary); }
-/* 「显示已隐藏」开关：图标 + 数字，跟标题行的计数同一档字号 */
-.dgp-repolist-hidden-count {
-  font-family: var(--ds-font-family-code);
-  font-size: 10px;
-  line-height: 1;
-  color: var(--dsw-alias-label-tertiary);
-}
+.dgp-repo-hidden-label { flex: none; font-size: 10px; color: var(--dsw-alias-label-secondary); }
 /* 已隐藏的行：弱化，明确「它现在不在列表里」 */
-.dgp-repo-row[data-hidden="true"] .dgp-name { color: var(--dsw-alias-label-tertiary); }
+.dgp-repo-row[data-hidden="true"] .dgp-name { color: var(--dsw-alias-label-secondary); }
 /* 当前分支：贴在仓库行最右侧的按钮。只有点它才打开分支菜单，点仓库名只选中仓库。 */
 .dgp-repo-branch {
   flex: 0 1 auto;
@@ -449,7 +465,6 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
   max-width: 48%;
   margin: 0 4px 0 auto;
 }
-.dgp-repo-wrap[data-hidden="true"] { opacity: .6; }
 .dgp-row-wrap {
   display: flex;
   align-items: center;
@@ -758,6 +773,7 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
 .dgp-settings-head { display: flex; align-items: center; gap: 8px; }
 .dgp-settings-title { margin: 0; font-size: 13px; font-weight: 600; }
 .dgp-settings-field { display: flex; flex-direction: column; gap: 6px; }
+.dgp-input.dgp-ignore-paths { height: auto; min-height: 4.5rem; padding: 6px 8px; resize: vertical; }
 .dgp-settings-label { font-size: 12px; color: var(--dsw-alias-label-secondary); }
 .dgp-settings-hint { margin: 0; font-size: 11px; color: var(--dsw-alias-label-tertiary); }
 .dgp-select {
@@ -815,6 +831,57 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
+
+.dgp-media-body, .dgp-media-side {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dgp-media-tools, .dgp-media-caption {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-primary);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+}
+.dgp-media-tools [aria-pressed="true"] { background: var(--dsw-alias-bg-skeleton); }
+.dgp-media-data { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); }
+.dgp-media-caption a { text-decoration: none; }
+.dgp-media-sides {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+}
+.dgp-media-container { container-type: inline-size; }
+.dgp-media-versions { display: flex; flex-wrap: wrap; gap: 2px; }
+.dgp-media-tools[data-image-compare="true"] .dgp-media-versions { display: none; }
+.dgp-media-sides[data-compare="true"] { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+.dgp-media-sides[data-compare="true"] > .dgp-media-side + .dgp-media-side { border-left: 1px solid var(--dsw-alias-border-primary); }
+@container (max-width: 480px) {
+  .dgp-media-tools[data-image-compare="true"] .dgp-media-versions { display: flex; }
+  .dgp-media-sides[data-compare="true"] { grid-template-columns: minmax(0, 1fr); }
+  .dgp-media-sides[data-compare="true"] > .dgp-media-side + .dgp-media-side { border-left: 0; }
+  .dgp-media-sides[data-compare="true"][data-active="after"] > :first-child,
+  .dgp-media-sides[data-compare="true"][data-active="before"] > :last-child { display: none; }
+}
+.dgp-media-image-wrap { position: relative; display: grid; flex: 1; min-height: 0; padding: 10px; place-items: center; overflow: auto; }
+.dgp-media-image-wrap > img:not([hidden]) { display: block; }
+.dgp-media-image-wrap[data-original="false"] > img:not([hidden]) { position: absolute; inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); object-fit: scale-down; }
+.dgp-media-image-wrap[data-original="true"] { display: block; }
+.dgp-pdf-scroll { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; padding: 8px; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; background: var(--dsw-alias-bg-skeleton); }
+.dgp-pdf-area { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.dgp-pdf-area > canvas:not([hidden]) { display: block; flex: none; margin-inline: auto; }
+.dgp-pdf-page { font-variant-numeric: tabular-nums; text-align: center; }
+.dgp-pdf-zoom { margin-left: auto; border: 1px solid var(--dsw-alias-border-primary); border-radius: var(--dsw-radius-xs); color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-module-platform); font: inherit; }
+.dgp-pdf-scroll:focus-visible, .dgp-pdf-zoom:focus-visible, .dgp-media-image-wrap:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
 
 /* ===================== 6. diff ===================== */
 .dgp-diff {
@@ -1004,6 +1071,8 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
 
 /* ===================== 9. 菜单 ===================== */
 .dgp-menu-scrim { position: fixed; inset: 0; z-index: 2147483000; }
+.dgp-menu-scrim[data-context="true"] { pointer-events: none; }
+.dgp-menu-scrim[data-context="true"] > .dgp-menu { pointer-events: auto; }
 .dgp-menu {
   position: fixed;
   z-index: 2147483001;
@@ -1051,6 +1120,7 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
 @media (pointer: coarse) {
   .dgp-row, .dgp-group-head { min-height: 40px; }
   .dgp-iconbtn { width: 32px; height: 32px; }
+  .dgp-repolist-actions > .dgp-iconbtn, .dgp-repolist-toggle { min-block-size: 36px; min-inline-size: 32px; }
   .dgp-divider::after { inset: 0 -10px; }
   /* 触屏没有悬停，行尾与分组头的按钮必须一直在 */
   .dgp-row-action, .dgp-group-action { opacity: 1; }
@@ -1504,22 +1574,21 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
 .dgp-pull-file-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
 .dgp-pull-file-error > .dgp-detail-failure { flex: 1 1 100%; }
 .dgp-detail-notice { margin: 0; color: var(--dsw-alias-state-success-primary); font-size: 11px; }
-/* 「还没推到远端」的提示：变更页签常驻一条 + 创建 PR 表单里阻断用同一条（PushHint）。
-   面板自己不做 push，所以必须把命令摆出来；命令用 user-select: all —— 点一下就能整条复制。 */
+/* 日常同步只保留状态与一个动作；远端已删除时单独显示收尾说明。 */
 .dgp-push-hint {
   display: flex;
   flex-direction: column;
   gap: 4px;
   margin: 0 8px 6px;
   padding: 8px 10px;
-  border-left: 2px solid var(--dsw-alias-state-warn-label);
+  border: 1px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-xs);
   background: var(--dsw-alias-bg-module-platform);
 }
 .dgp-push-hint-title { margin: 0; font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-primary); }
 .dgp-push-hint-why { margin: 0; font-size: 11px; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
 .dgp-push-hint-after { margin: 0; font-size: 11px; line-height: 1.6; color: var(--dsw-alias-label-tertiary); }
-/* 命令与「推送到远端」按钮同排：按钮是主路径，命令是失败时能照抄排查的退路 */
+/* 同步与收尾共用原生按钮的焦点、禁用和按下反馈。 */
 .dgp-push-hint-action { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .dgp-push-hint-error {
   margin: 0;
@@ -1528,19 +1597,7 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
   color: var(--dsw-alias-state-error-primary);
   white-space: pre-line;
 }
-.dgp-command {
-  align-self: flex-start;
-  max-width: 100%;
-  padding: 0 6px;
-  font-family: var(--ds-font-family-code);
-  font-size: 11px;
-  line-height: 1.8;
-  color: var(--dsw-alias-label-primary);
-  background: var(--dsw-alias-bg-module-platform);
-  border: 1px solid var(--dsw-alias-border-l1);
-  border-radius: var(--dsw-radius-xs);
-  user-select: all;
-}
+.dgp-push-hint-error:empty { display: none; }
 /* 远端仓库详情（右侧） */
 .dgp-detail { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px; overflow: auto; }
 .dgp-detail-top { display: flex; align-items: flex-start; gap: 10px; }
@@ -1564,6 +1621,11 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
 .dgp-pull-error > .dgp-detail-failure { flex: 1 1 100%; line-height: 1.6; }
 .dgp-detail-section { display: flex; flex-direction: column; gap: 4px; }
 .dgp-detail-head { display: flex; align-items: center; gap: 8px; }
+.dgp-detail-tabs { display: flex; align-items: center; gap: 8px; }
+.dgp-detail-tabs [role="tab"] { position: relative; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; padding: 4px 2px; }
+.dgp-detail-tabs [role="tab"][aria-selected="true"] { color: var(--dsw-alias-label-primary); }
+.dgp-detail-tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 0; border-block-end: 2px solid var(--dsw-alias-label-primary); }
+.dgp-detail-tabs [role="tab"]:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: 2px; }
 .dgp-detail-title { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); }
 .dgp-detail-count { flex: 1 1 auto; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
 .dgp-detail-empty { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; }

@@ -28,6 +28,7 @@ import { ChangesList } from './ChangesList.js'
 import { FileTree } from './FileTree.js'
 import { DiffView } from './DiffView.js'
 import { FileEditor } from './FileEditor.js'
+import { MediaPreview, mediaKind } from './MediaPreview.js'
 import { EmptyState, LoadingState, InlineNote } from './States.js'
 import { CommitBox } from './CommitBox.js'
 import { CreatePullForm } from './CreatePullForm.js'
@@ -51,8 +52,8 @@ const POLL_INTERVAL_MS = 8000
 const NOTE_TTL_MS = 8000
 const MIN_LEFT = 180
 const MIN_RIGHT = 280
-/** 需要展示提示条的 sync 状态：该推送的两种 + 远端已被删除（要收尾）。 */
-const SYNC_HINT_STATES = ['never-pushed', 'ahead', 'remote-deleted']
+/** 需要展示提示条的 sync 状态：日常不同步 + 远端已被删除（要收尾）。 */
+const SYNC_HINT_STATES = ['never-pushed', 'ahead', 'behind', 'diverged', 'remote-deleted']
 
 const NO_ROOTS = { projectRoot: null, roots: [], warnings: [] }
 
@@ -119,7 +120,7 @@ export function Panel(props) {
   const [repositoriesOpen, setRepositoriesOpen] = usePref('repositoriesOpen')
   const [changesView, setChangesView] = usePref('changesView')
   const [untrackedMode, setUntrackedMode] = usePref('untrackedMode')
-  /** 提交成功后自动推送（默认开；对应 VS Code 的 git.postCommitCommand）。 */
+  /** 提交成功后自动同步（默认开；对应 VS Code 的 git.postCommitCommand）。 */
   const [postCommitPush, setPostCommitPush] = usePref('postCommitPush')
 
   /* ------------------------------ 远端账号 ------------------------------ */
@@ -130,6 +131,8 @@ export function Panel(props) {
   const [remoteHasMore, setRemoteHasMore] = useState(false)
   const [remoteLoading, setRemoteLoading] = useState(false)
   const [remoteError, setRemoteError] = useState(null)
+  const [remoteErrorCode, setRemoteErrorCode] = useState(null)
+  const [remoteErrorDetails, setRemoteErrorDetails] = useState(null)
   const [remoteFilter, setRemoteFilter] = useState('')
   const [cloneState, setCloneState] = useState(null)
   const [cloneNow, setCloneNow] = useState(0)
@@ -175,13 +178,6 @@ export function Panel(props) {
    * 换成一块没有任何内容的黑屏（`GitPanelSurface.js`）。
    */
   const activeRepo = activeRoot !== null && activeRoot.isGit === true ? activeRoot : null
-  /**
-   * 文件模式固定浏览项目根（roots[0]：项目仓库根，或项目根不是仓库时的浏览根）。
-   * 仓库切换只发生在变更模式的「储存库」列表里，文件模式不再有根选择器。
-   */
-  const browseRoot = roots[0] ?? null
-  const browseRootRef = useRef(browseRoot)
-  browseRootRef.current = browseRoot
   const activeRootRef = useRef(activeRoot)
   activeRootRef.current = activeRoot
   const projectRef = useRef(project)
@@ -198,6 +194,12 @@ export function Panel(props) {
     // 带上账号 id：同名仓库在不同账号下不能共用一份详情
     load: (selection) => api.remoteDetail({ accountId: selection.accountId, fullName: selection.fullName })
       .then((value) => ({ ...value, accountId: selection.accountId })),
+    t
+  })
+  const mergedPullsResource = useSnapshotResource({
+    keyOf: (selection) => 'remote-merged-pulls:' + selection.accountId + ':' + selection.fullName,
+    load: (selection) => api.remoteMergedPulls({ accountId: selection.accountId, fullName: selection.fullName })
+      .then((value) => ({ ...value, accountId: selection.accountId, fullName: selection.fullName })),
     t
   })
   const remoteBranchesResource = useSnapshotResource({
@@ -243,6 +245,8 @@ export function Panel(props) {
   const linkedPull = linkedPullResource.state
   const loadRemoteDetail = remoteDetailResource.reload
   const loadRemoteBranches = remoteBranchesResource.reload
+  const loadMergedPulls = mergedPullsResource.reload
+  const clearMergedPulls = mergedPullsResource.clear
   const loadPullDetail = pullDetailResource.reload
   const loadLinkedPull = linkedPullResource.reload
   const clearRemoteBranches = remoteBranchesResource.clear
@@ -278,18 +282,15 @@ export function Panel(props) {
   const statsAbortRef = useRef(null)
 
   /* ----------------------------- 选中状态 ----------------------------- */
-  /**
-   * 两个页签各有一份选中项，互不迁移。
-   *
-   * 「变更」里的路径是仓库相对（活动仓库可能是项目里的子仓库），「文件」里的路径是
-   * 项目浏览根相对。共用一份状态时，切页签会把一个根下的相对路径套到另一个根上 ——
-   * 在单仓库项目里碰巧对，多仓库项目里打开的是另一个同名文件。
-   *
-   * changesSelection: { rootPath, path, entry, side }
-   * fileSelection:    { rootPath, path }
-   */
   const [changesSelection, setChangesSelection] = useState(null)
-  const [fileSelection, setFileSelection] = useState(null)
+  // 文件位置由浏览根和根内路径组成。path 为 null 时只显示目录。
+  const [fileLocation, setFileLocation] = useState(null)
+  const currentLocation = fileLocation !== null && roots.some((root) => (
+    root.path === fileLocation.rootPath || root.repoRoot === fileLocation.rootPath
+  )) ? fileLocation : null
+  const browsePath = currentLocation?.rootPath ?? roots[0]?.path ?? null
+  const filePath = currentLocation !== null ? currentLocation.path
+    : browsePath === null ? null : readSnapshot(fileSelectionKeyOf(browsePath))?.path ?? null
   const [filter, setFilter] = useState('')
   const filterRef = useRef(null)
 
@@ -300,11 +301,8 @@ export function Panel(props) {
   const [diffNonce, setDiffNonce] = useState(0)
   const diffSeq = useLatestGuard()
 
-  const [fileData, setFileData] = useState(null)
-  const [fileLoading, setFileLoading] = useState(false)
-  const [fileError, setFileError] = useState(null)
+  const [fileRead, setFileRead] = useState(null)
   const [fileNonce, setFileNonce] = useState(0)
-  const fileSeq = useLatestGuard()
   /** 文件树的手动刷新序号：+1 时清空目录缓存并重读（否则外部新建的文件永远看不到）。 */
   const [treeNonce, setTreeNonce] = useState(0)
 
@@ -359,10 +357,11 @@ export function Panel(props) {
    * 「推送 / 收尾」这类远端动作的状态：{ busy, error }。
    * error 直接显示在提示块里，不弹窗；推送与收尾共用这一份（同一时刻只会做一个）。
    */
-  const [remoteAction, setRemoteAction] = useState({ busy: false, error: null })
+  const [remoteAction, setRemoteAction] = useState({ busy: false, error: null, errorCode: null })
   const remoteActionRef = useRef(remoteAction)
-  remoteActionRef.current = remoteAction
   const [showSettings, setShowSettings] = useState(false)
+  const [reauthRequest, setReauthRequest] = useState(null)
+  const reauthAccountId = reauthRequest?.accountId ?? null
   /**
    * 创建 PR 表单（右侧面板）：
    * { loading, error, repo, head, bases, accounts, accountId, base, title, body,
@@ -396,16 +395,14 @@ export function Panel(props) {
     try {
       const value = await api.resolveProject(typeof cwd === 'string' ? { cwd } : { sessionId }, { signal })
       if (signal !== undefined && signal.aborted) return
-      const next = { projectRoot: value.projectRoot, roots: value.roots, warnings: value.warnings }
+      const next = value
       writeSnapshot(projectKey, next)
       setProject(next)
       setActiveRootId((previous) => {
-        if (typeof previous === 'string' && next.roots.some((root) => root.id === previous)) return previous
-        // 变更模式看的是仓库：项目根只是「浏览根」时，默认选中第一个真正的仓库，
-        // 否则打开一个多仓库项目会先落到「不是 Git 仓库」的空态上。
-        const firstRepo = next.roots.find((root) => root.isGit === true)
-        if (firstRepo !== undefined) return firstRepo.id
-        return next.roots.length > 0 ? next.roots[0].id : null
+        if (typeof previous === 'string' && next.roots.some((root) => root.id === previous && !root.hidden)) return previous
+        // 变更模式优先选中未隐藏的 Git 仓库，而不是只有文件浏览能力的主目录。
+        return next.roots.find((root) => root.isGit && !root.hidden)?.id
+          ?? next.roots.find((root) => !root.hidden)?.id ?? null
       })
     } catch (error) {
       if (signal !== undefined && signal.aborted) return
@@ -533,7 +530,7 @@ export function Panel(props) {
     setChangesSelection(reconcileSelection(cachedSelection ?? null, cachedStatus === undefined ? [] : cachedStatus.files))
     setDiff(null)
     // 换仓库 = 换了一份上下文：提交说明、创建 PR 表单、操作结果都不属于新仓库
-    setRemoteAction({ busy: false, error: null })
+    setRemoteAction({ ...remoteActionRef.current, error: null, errorCode: null })
     setCommitMessage('')
     setCommitNote(null)
     setPullForm(null)
@@ -556,26 +553,13 @@ export function Panel(props) {
     writeSnapshot(selectionKeyOf(changesSelection.rootPath), changesSelection)
   }, [changesSelection])
 
+  // 草稿按浏览根分桶。切根时恢复该根的草稿，文件位置仍由本次导航决定。
   useEffect(() => {
-    if (fileSelection === null) return
-    writeSnapshot(fileSelectionKeyOf(fileSelection.rootPath), fileSelection)
-  }, [fileSelection])
-
-  /**
-   * 文件页签的根与草稿。
-   *
-   * 草稿按「浏览根 + 相对路径」存进模块级缓存：切右侧栏页签会卸载组件，
-   * 只放在组件 state 里的话，一次 unmount 就把没保存的改动丢光。
-   */
-  useEffect(() => {
-    const browsePath = browseRoot === null ? null : browseRoot.path
     draftsRootRef.current = browsePath
-    setDrafts(browsePath === null ? new Map() : readDrafts(browsePath))
-    setFileData(null)
-    setFileError(null)
+    setDrafts(readDrafts(browsePath))
+    saveSeq.begin()
     setSaveState({ busy: false, savedAt: 0, error: null, conflict: null })
-    if (browsePath !== null) setFileSelection(readSnapshot(fileSelectionKeyOf(browsePath)) ?? null)
-  }, [browseRoot === null ? null : browseRoot.path])
+  }, [browsePath, saveSeq])
 
   /* ---------------------------- 自适应 refresh ---------------------------- */
   useEffect(() => {
@@ -633,8 +617,12 @@ export function Panel(props) {
   const diffRootPath = changesSelection === null ? '' : changesSelection.rootPath
   const diffPath = changesSelection === null ? '' : changesSelection.path
   const diffSide = changesSelection === null ? '' : changesSelection.side
+  const diffEntry = changesSelection?.entry
+  const oldStatus = diffSide === 'staged' ? diffEntry?.index : diffSide === 'unstaged' ? diffEntry?.worktree : null
+  const mediaOldPath = oldStatus === 'R' || oldStatus === 'C' ? diffEntry.oldPath : undefined
+  const previewChange = !diffEntry?.conflicted && (mediaKind(diffPath) !== null || mediaKind(mediaOldPath) !== null)
   useEffect(() => {
-    if (mode !== MODE.changes) return undefined
+    if (mode !== MODE.changes || previewChange) return undefined
     if (diffPath === '') {
       setDiff(null)
       setDiffLoading(false)
@@ -667,7 +655,7 @@ export function Panel(props) {
         if (diffSeq.isLatest(token)) setDiffLoading(false)
       })
     return () => controller.abort()
-  }, [mode, diffRootPath, diffPath, diffSide, contextLines, ignoreWhitespace, diffSeq, diffNonce])
+  }, [mode, diffRootPath, diffPath, diffSide, previewChange, contextLines, ignoreWhitespace, diffSeq, diffNonce])
 
   /* ====================== 编辑器草稿 / 保存（文件模式） ====================== */
 
@@ -731,22 +719,27 @@ export function Panel(props) {
    * `force === true` 只由「覆盖保存」按钮传入 —— 那是用户看过冲突提示后的显式决定。
    */
   const saveDraft = useCallback(async (force) => {
-    if (mode !== MODE.files || browseRoot === null || fileSelection === null) return
-    const path = fileSelection.path
+    if (mode !== MODE.files || filePath === null) return
+    const path = filePath
     const draft = draftsRef.current.get(path)
     if (draft === undefined) return
     if (force !== true && draft.text === draft.savedText) return
 
     const token = saveSeq.begin()
     setSaveState((previous) => ({ ...previous, busy: true, error: null }))
-    const body = { rootPath: browseRoot.path, path, text: draft.text, eol: draft.eol, bom: draft.bom }
+    const body = { rootPath: browsePath, path, text: draft.text, eol: draft.eol, bom: draft.bom }
     try {
       const result = force === true
         ? await api.writeFile({ ...body, force: true })
         : await api.writeFile({ ...body, expectedHash: draft.hash })
+      const stillBrowsing = draftsRootRef.current === browsePath
+      const current = (stillBrowsing ? draftsRef.current : readDrafts(browsePath)).get(path)
+      if (current !== undefined) {
+        const saved = { ...current, savedText: draft.text, hash: result.hash }
+        if (stillBrowsing) patchDraft(path, saved)
+        else writeDraft(browsePath, path, saved)
+      }
       if (!saveSeq.isLatest(token)) return
-      const current = draftsRef.current.get(path)
-      if (current !== undefined) patchDraft(path, { ...current, savedText: current.text, hash: result.hash })
       setSaveState({ busy: false, savedAt: Date.now(), error: null, conflict: null })
       // 保存后工作区变了：变更列表与储存库行的数字都要跟上
       refreshRepository()
@@ -762,15 +755,15 @@ export function Panel(props) {
       }
       setSaveState({ busy: false, savedAt: 0, error: api.describeError(error, tRef.current), conflict: null })
     }
-  }, [mode, browseRoot, fileSelection, saveSeq, patchDraft, refreshRepository])
+  }, [mode, browsePath, filePath, saveSeq, patchDraft, refreshRepository])
 
   /** 冲突条的「重新加载」：丢掉本地改动，重新从磁盘读。 */
   const reloadDraft = useCallback(() => {
-    if (fileSelection === null) return
-    patchDraft(fileSelection.path, null)
+    if (filePath === null) return
+    patchDraft(filePath, null)
     setSaveState({ busy: false, savedAt: 0, error: null, conflict: null })
     setFileNonce((count) => count + 1)
-  }, [fileSelection, patchDraft])
+  }, [filePath, patchDraft])
 
   /* -------------------------- 检测更新 / 打开仓库 -------------------------- */
 
@@ -839,46 +832,42 @@ export function Panel(props) {
   }, [drafts])
 
   /* ============================ 取文件内容 ============================ */
-  const filePath = fileSelection === null ? null : fileSelection.path
   useEffect(() => {
-    if (mode !== MODE.files) return undefined
-    if (filePath === null) {
-      setFileData(null)
-      setFileLoading(false)
-      setFileError(null)
-      return undefined
-    }
+    if (mode !== MODE.files || filePath === null || mediaKind(filePath) !== null) return undefined
     const controller = new AbortController()
-    const token = fileSeq.begin()
-    setFileLoading(true)
-    setFileError(null)
-    api.readFile({ rootPath: browseRoot.path, path: filePath }, { signal: controller.signal })
-      .then((value) => {
-        if (!fileSeq.isLatest(token)) return
-        setFileData(value)
-        adoptRead(filePath, value)
-      })
-      .catch((error) => {
-        if (!fileSeq.isLatest(token) || error.code === 'aborted') return
-        setFileError(api.describeError(error, tRef.current))
-      })
-      .finally(() => {
-        if (fileSeq.isLatest(token)) setFileLoading(false)
-      })
+    const { signal } = controller
+    setFileRead(null)
+    api.readFile({ rootPath: browsePath, path: filePath }, { signal }).then((record) => {
+      if (signal.aborted) return
+      adoptRead(filePath, record)
+      setFileRead({ rootPath: browsePath, path: filePath, record, error: null })
+    }, (error) => {
+      if (signal.aborted) return
+      setFileRead({ rootPath: browsePath, path: filePath, record: null, error: api.describeError(error, tRef.current) })
+    })
     return () => controller.abort()
-  }, [mode, filePath, browseRoot === null ? null : browseRoot.path, fileSeq, fileNonce])
+  }, [mode, browsePath, filePath, adoptRead, fileNonce])
 
   /* ============================== 交互 ============================== */
   const selectEntry = useCallback((entry, groupKey) => {
-    const side = groupKey === 'untracked'
+    // 未跟踪文件可能显示在「未暂存」组，但仍要按整篇新增读取。
+    const side = entry.untracked === true
       ? 'untracked'
       : (groupKey === 'staged' && entry.staged === true ? 'staged' : 'unstaged')
     setChangesSelection({ rootPath: activeRootRef.current.path, path: entry.path, entry, side })
   }, [])
 
-  const selectFile = useCallback((relPath) => {
-    setFileSelection({ rootPath: browseRootRef.current.path, path: relPath })
-  }, [])
+  function selectFile(rootPath, path) {
+    const location = { rootPath, path }
+    setFileLocation(location)
+    writeSnapshot(fileSelectionKeyOf(rootPath), location)
+  }
+
+  function openRepositoryFiles(rootPath, path) {
+    selectFile(rootPath, path)
+    setFilter('')
+    setMode(MODE.files)
+  }
 
   const switchSide = useCallback((side) => {
     setChangesSelection((previous) => (previous === null ? null : { ...previous, side }))
@@ -957,51 +946,70 @@ export function Panel(props) {
     }
   }, [activeRepo, refreshRepository])
 
-  /**
-   * 推送当前分支（`branch/push`）。成功就刷新仓库状态 —— 提示条由 `status.sync` 驱动，
-   * 刷新后自己消失/换成别的状态；失败把原因留在提示条里，不弹窗。
-   * 正在执行时用 ref 挡住重复点击（state 要等下一遍渲染才生效）。
-   */
-  const pushBranchNow = useCallback(async () => {
-    const root = activeRootRef.current
-    if (root === null || root.isGit !== true || remoteActionRef.current.busy === true) return null
-    setRemoteAction({ busy: true, error: null })
+  const inspectIgnoreEntry = useCallback(async (relPath) => {
+    if (activeRepo === null || stagePendingRef.current !== null) return null
+    setStatusError(null)
     try {
-      const value = await api.pushBranch({ rootPath: root.path })
-      setRemoteAction({ busy: false, error: null })
-      setToolbarNote({ tone: 'info', text: tRef.current('sync.pushed', { branch: value.branch }) })
-      await refreshRepository()
-      return value
+      return await api.probeIgnoreFile({ rootPath: activeRepo.path, path: relPath })
     } catch (error) {
-      setRemoteAction({ busy: false, error: api.describeError(error, tRef.current) })
+      setStatusError(api.describeError(error, tRef.current))
       return null
     }
-  }, [refreshRepository])
+  }, [activeRepo])
 
-  /**
-   * 收尾「远端分支已被删除」的本地分支（`branch/cleanup`）：宿主一次做完
-   * 取远程更新 → 切回默认分支 → 快进 → 删本地分支。
-   * 成功会切换分支，所以要重新解析根（行尾分支名）并重读 status。
-   */
-  const cleanupBranchNow = useCallback(async () => {
-    const root = activeRootRef.current
-    if (root === null || root.isGit !== true || remoteActionRef.current.busy === true) return null
-    setRemoteAction({ busy: true, error: null })
+  const ignoreEntry = useCallback(async (relPath, stopTracking) => {
+    if (activeRepo === null || stagePendingRef.current !== null) return { ok: false }
+    stagePendingRef.current = relPath
+    setStagePending(relPath)
+    setStatusError(null)
     try {
-      const value = await api.cleanupBranch({ rootPath: root.path })
-      setRemoteAction({ busy: false, error: null })
-      setToolbarNote({
-        tone: 'info',
-        text: tRef.current('sync.cleaned', { branch: value.branch, base: value.base })
-      })
-      await resolveProject()
+      const result = await api.ignoreFile({ rootPath: activeRepo.path, path: relPath, stopTracking: stopTracking === true })
       await refreshRepository()
+      setDiffNonce((previous) => previous + 1)
+      setToolbarNote({ tone: 'info', text: tRef.current(result.stoppedTracking ? 'ignore.doneStopped' : result.tracked ? 'ignore.doneTracked' : 'ignore.done') })
+      return { ok: true }
+    } catch (error) {
+      setStatusError(api.describeError(error, tRef.current))
+      await refreshRepository()
+      return { ok: false }
+    } finally {
+      stagePendingRef.current = null
+      setStagePending(null)
+    }
+  }, [activeRepo, refreshRepository])
+
+  /** 同步与收尾共用忙碌锁；失败也刷新，真实合并冲突必须留在变更列表。 */
+  const 执行远端动作 = useCallback(async (root, 收尾 = false) => {
+    if (root === null || root.isGit !== true || remoteActionRef.current.busy === true) return null
+    remoteActionRef.current = { busy: true, error: null, errorCode: null }
+    setRemoteAction(remoteActionRef.current)
+    let 失败 = null
+    try {
+      const value = await (收尾 ? api.cleanupBranch : api.syncBranch)({ rootPath: root.path })
+      if (activeRootRef.current?.path === root.path) setToolbarNote({
+        tone: 'info',
+        text: 收尾 ? tRef.current('sync.cleaned', { branch: value.branch, base: value.base })
+          : tRef.current('sync.done', { branch: value.branch })
+      })
+      if (收尾) await resolveProject()
       return value
     } catch (error) {
-      setRemoteAction({ busy: false, error: api.describeError(error, tRef.current) })
+      失败 = error
       return null
+    } finally {
+      await refreshRepository()
+      setDiffNonce((previous) => previous + 1)
+      const 仍在原仓库 = activeRootRef.current?.path === root.path
+      remoteActionRef.current = {
+        busy: false,
+        error: 失败 === null || !仍在原仓库 ? null : api.describeError(失败, tRef.current),
+        errorCode: 仍在原仓库 ? 失败?.code ?? null : null
+      }
+      setRemoteAction(remoteActionRef.current)
     }
   }, [resolveProject, refreshRepository])
+  const 同步当前分支 = useCallback(() => 执行远端动作(activeRootRef.current), [执行远端动作])
+  const cleanupBranchNow = useCallback(() => 执行远端动作(activeRootRef.current, true), [执行远端动作])
 
   const commitStaged = useCallback(async () => {
     if (activeRepo === null) return
@@ -1011,25 +1019,25 @@ export function Panel(props) {
     setCommitNote(null)
     try {
       const result = await api.commitChanges({ rootPath: activeRepo.path, message })
-      setCommitMessage('')
+      const 仍在原仓库 = activeRootRef.current?.path === activeRepo.path
+      if (仍在原仓库) setCommitMessage('')
       const subject = result.subject.trim()
-      setCommitNote({
+      if (仍在原仓库) setCommitNote({
         tone: 'info',
         text: subject === ''
           ? tRef.current('commit.done', { head: result.head })
           : tRef.current('commit.doneSubject', { head: result.head, subject })
       })
       setDiffNonce((previous) => previous + 1)
-      // 提交成功后按偏好自动推送；推送成功时它自己会刷新 status（提示条随之消失/换状态）。
-      // 没推或推失败时补一次刷新，让提示条按新的 ahead 状态出现（失败原因会显示在里面）。
-      const pushedAfterCommit = postCommitPush === true ? await pushBranchNow() : null
-      if (pushedAfterCommit === null) await refreshRepository()
+      // 保留外部偏好 key，但提交后的动作与手动按钮完全相同，首次提交也同步。
+      if (postCommitPush === true) await 执行远端动作(activeRepo)
+      else await refreshRepository()
     } catch (error) {
-      setCommitNote({ tone: 'error', text: api.describeError(error, tRef.current) })
+      if (activeRootRef.current?.path === activeRepo.path) setCommitNote({ tone: 'error', text: api.describeError(error, tRef.current) })
     } finally {
       setCommitBusy(false)
     }
-  }, [activeRepo, commitMessage, commitBusy, refreshRepository, postCommitPush, pushBranchNow])
+  }, [activeRepo, commitMessage, commitBusy, refreshRepository, postCommitPush, 执行远端动作])
 
   /** 改输入就清掉上一次的结果提示：用户已经在写新的说明了。 */
   const changeCommitMessage = useCallback((text) => {
@@ -1259,6 +1267,22 @@ export function Panel(props) {
     })
   }, [setCollapsedGroups])
 
+  const saveIgnoredPaths = useCallback(async (projectRoot, paths) => {
+    try {
+      const next = await api.setRootIgnores({ projectRoot, paths })
+      if (projectRef.current.projectRoot !== projectRoot) return
+      writeSnapshot(projectKey, next)
+      setProject(next)
+      setActiveRootId((previous) => {
+        if (next.roots.some((root) => root.id === previous && root.isGit && !root.hidden)) return previous
+        return next.roots.find((root) => root.isGit && !root.hidden)?.id
+          ?? next.roots.find((root) => !root.hidden)?.id ?? null
+      })
+    } catch (error) {
+      throw new Error(api.describeError(error, tRef.current))
+    }
+  }, [projectKey])
+
   const selectRoot = useCallback((root) => {
     if (root === null) return
     setActiveRootId(root.id)
@@ -1272,7 +1296,7 @@ export function Panel(props) {
     try {
       const value = await api.addRoot({ projectRoot, path: dir })
       const nextRoots = value.roots
-      setProject({ projectRoot: value.projectRoot, roots: nextRoots, warnings: value.warnings })
+      setProject(value)
       const added = nextRoots.find((root) => root.path.toLowerCase() === dir.replace(/\\/g, '/').toLowerCase())
       if (added !== undefined) setActiveRootId(added.id)
       else if (nextRoots.length > 0) setActiveRootId(nextRoots[nextRoots.length - 1].id)
@@ -1288,7 +1312,7 @@ export function Panel(props) {
     try {
       const value = await api.removeRoot({ projectRoot, path: root.path })
       const nextRoots = value.roots
-      setProject({ projectRoot: value.projectRoot, roots: nextRoots, warnings: value.warnings })
+      setProject(value)
       setActiveRootId((previous) => (
         previous === root.id ? (nextRoots.length > 0 ? nextRoots[0].id : null) : previous
       ))
@@ -1300,13 +1324,14 @@ export function Panel(props) {
   /** 隐藏 / 取消隐藏之后，若当前选中的那个根被藏起来了，落到第一个还看得见的根上。 */
   const applyRootsChange = useCallback((value, hiddenRoot) => {
     const nextRoots = value.roots
-    setProject({ projectRoot: value.projectRoot, roots: nextRoots, warnings: value.warnings })
+    writeSnapshot(projectKey, value)
+    setProject(value)
     setActiveRootId((previous) => {
-      if (previous !== hiddenRoot.id) return previous
-      const fallback = nextRoots.find((root) => root.hidden !== true)
-      return fallback === undefined ? null : fallback.id
+      if (previous !== hiddenRoot.id && previous !== null) return previous
+      if (nextRoots.some((root) => root.id === previous && root.isGit && !root.hidden)) return previous
+      return nextRoots.find((root) => root.isGit && !root.hidden)?.id ?? null
     })
-  }, [])
+  }, [projectKey])
 
   const hideRoot = useCallback(async (root) => {
     const projectRoot = projectRef.current.projectRoot
@@ -1314,7 +1339,7 @@ export function Panel(props) {
     try {
       applyRootsChange(await api.hideRoot({ projectRoot, path: root.path }), root)
     } catch (error) {
-      setRootsError(api.describeError(error, tRef.current))
+      throw new Error(api.describeError(error, tRef.current))
     }
   }, [applyRootsChange])
 
@@ -1324,7 +1349,7 @@ export function Panel(props) {
     try {
       applyRootsChange(await api.unhideRoot({ projectRoot, path: root.path }), root)
     } catch (error) {
-      setRootsError(api.describeError(error, tRef.current))
+      throw new Error(api.describeError(error, tRef.current))
     }
   }, [applyRootsChange])
 
@@ -1409,9 +1434,9 @@ export function Panel(props) {
     return value
   }, [resolveProject, refreshRepository])
 
-  const loadDir = useCallback(async (relPath, signal) => (
-    api.listDirectory({ rootPath: browseRootRef.current.path, path: relPath }, { signal })
-  ), [])
+  const loadDir = useCallback((relPath, signal) => (
+    api.listDirectory({ rootPath: browsePath, path: relPath }, { signal })
+  ), [browsePath])
 
   /* ------------------------------ 远端账号 ------------------------------ */
 
@@ -1421,7 +1446,11 @@ export function Panel(props) {
     if (accountId === null) return
     const token = remoteReposGuard.begin()
     setRemoteLoading(true)
-    if (append !== true) setRemoteError(null)
+    if (append !== true) {
+      setRemoteError(null)
+      setRemoteErrorCode(null)
+      setRemoteErrorDetails(null)
+    }
     try {
       const value = await api.listRemoteRepos({ accountId, page })
       if (!remoteReposGuard.isLatest(token)) return
@@ -1430,6 +1459,8 @@ export function Panel(props) {
     } catch (error) {
       if (!remoteReposGuard.isLatest(token)) return
       setRemoteError(api.describeError(error, tRef.current))
+      setRemoteErrorCode(error?.code ?? null)
+      setRemoteErrorDetails(error?.details ?? null)
       if (append !== true) setRemoteRepos([])
     } finally {
       if (remoteReposGuard.isLatest(token)) setRemoteLoading(false)
@@ -1499,6 +1530,7 @@ export function Panel(props) {
     const data = remoteDetail === null ? null : remoteDetail.data
     if (data !== null && data.accountId === remoteSelection.accountId && data.repo.fullName === remoteSelection.fullName) return
     loadRemoteDetail(remoteSelection)
+    clearMergedPulls()
     // 故意不依赖 remoteDetail：失败后等用户点重试，不自动循环请求
     // eslint-disable-next-line -- 只跟随选中项
   }, [mode, openPull, remoteSelection, loadRemoteDetail])
@@ -2049,7 +2081,7 @@ export function Panel(props) {
       // 文件页签的保存：焦点在编辑器里时由 FileEditor 处理（它能拿到光标位置），
       // 这里负责焦点在文件树 / 工具条的情况。任何模式下都不让浏览器弹「保存网页」。
       event.preventDefault()
-      if (!inField && mode === MODE.files && fileSelection !== null) saveDraft(false)
+      if (!inField && mode === MODE.files && filePath !== null) saveDraft(false)
       return
     }
     if (inField) return
@@ -2057,7 +2089,7 @@ export function Panel(props) {
       event.preventDefault()
       refreshAll()
     }
-  }, [refreshAll, mode, fileSelection, saveDraft])
+  }, [refreshAll, mode, filePath, saveDraft])
 
   /* ------------------------------ 派生 ------------------------------ */
   const selectedChangePath = changesSelection === null ? null : changesSelection.path
@@ -2076,7 +2108,6 @@ export function Panel(props) {
   }, [project.warnings, activeRoot])
 
   /* ------------------------------ 渲染 ------------------------------ */
-  // 仓库切换只发生在变更模式的「储存库」列表里；文件模式固定浏览项目根，不放选择器。
   const toolbar = h('div', { className: 'dgp-toolbar' },
     h('div', { className: 'dgp-tbar-row' },
       h('div', { className: 'dgp-seg', role: 'tablist' },
@@ -2244,12 +2275,19 @@ export function Panel(props) {
       repos: visibleRemoteRepos,
       loading: remoteLoading,
       error: remoteError,
+      errorCode: remoteErrorCode,
+      errorDetails: remoteErrorDetails,
       hasMore: remoteHasMore,
       filter: remoteFilter,
       clone: cloneState,
       now: cloneNow,
       onSelectAccount: (account) => selectRemoteAccount(account.id),
       onRefresh: () => loadRepos(remoteAccountId, 1, false),
+      onReauthenticate: () => {
+        if (remoteErrorDetails?.status !== 401 || !remoteErrorDetails?.accountId) return
+        setReauthRequest({ accountId: remoteErrorDetails.accountId, source: 'remote' })
+        openSettings()
+      },
       onLoadMore: () => loadRepos(remoteAccountId, Math.floor(remoteRepos.length / 100) + 1, true),
       onFilterChange: setRemoteFilter,
       onOpenSettings: () => {
@@ -2265,45 +2303,61 @@ export function Panel(props) {
       t
     })
   } else if (mode === MODE.changes) {
+    const repositories = h(RepoList, {
+      roots: allGitRoots,
+      activeRootId: activeRoot === null ? null : activeRoot.id,
+      open: repositoriesOpen === true,
+      onToggleOpen: () => setRepositoriesOpen(repositoriesOpen !== true),
+      onSelect: selectRoot,
+      onOpenFiles: (root) => openRepositoryFiles(root.repoRoot, null),
+      onAdd: addExternalRoot,
+      onRemove: removeExternalRoot,
+      onHide: hideRoot,
+      onUnhide: unhideRoot,
+      onLoadBranches: loadBranches,
+      onSwitchBranch: switchBranch,
+      onFetchBranches: fetchBranches,
+      onPullBranch: pullBranchNow,
+      onTrackBranch: trackBranchAt,
+      onCreateBranch: createBranch,
+      stats: rootStats,
+      t
+    })
     if (allGitRoots.length === 0) {
       // 整个项目里没有任何工作树：变更列表无从谈起，但文件浏览照常可用。
-      leftPane = h(EmptyState, {
-        icon: 'git-branch',
-        title: t('status.notRepo'),
-        description: t('status.notRepoHint'),
-        actions: [h('button', {
-          key: 'browse',
-          type: 'button',
-          className: 'dgp-btn',
-          'data-size': 'sm',
-          onClick: () => setMode(MODE.files)
-        }, t('mode.files'))]
-      })
+      leftPane = h('div', { className: 'dgp-changes' },
+        project.projectRoot ? repositories : null,
+        h(EmptyState, {
+          icon: 'git-branch',
+          title: t('status.notRepo'),
+          description: t('status.notRepoHint'),
+          actions: [h('button', {
+            key: 'browse',
+            type: 'button',
+            className: 'dgp-btn',
+            'data-size': 'sm',
+            onClick: () => setMode(MODE.files)
+          }, t('mode.files')), h('button', {
+            key: 'settings',
+            type: 'button',
+            className: 'dgp-btn',
+            'data-size': 'sm',
+            onClick: openSettings
+          }, t('settings.open'))]
+        }))
     } else {
       // VS Code 的排布：上面「储存库」，下面「变更」（提交框 + 分组）。
       leftPane = h('div', { className: 'dgp-changes' },
-        h(RepoList, {
-          roots: allGitRoots,
-          activeRootId: activeRoot === null ? null : activeRoot.id,
-          open: repositoriesOpen === true,
-          onToggleOpen: () => setRepositoriesOpen(repositoriesOpen !== true),
-          onSelect: selectRoot,
-          onAdd: addExternalRoot,
-          onRemove: removeExternalRoot,
-          onHide: hideRoot,
-          onUnhide: unhideRoot,
-          onLoadBranches: loadBranches,
-          onSwitchBranch: switchBranch,
-          onFetchBranches: fetchBranches,
-          onPullBranch: pullBranchNow,
-          onTrackBranch: trackBranchAt,
-          onCreateBranch: createBranch,
-          stats: rootStats,
-          t
-        }),
+        repositories,
         linkedPull !== null && (linkedPull.data === null || linkedPull.data.rootId === (activeRoot === null ? null : activeRoot.id))
           ? h(PullStatusCard, {
             card: linkedPull,
+            accounts,
+            onReauthenticate: () => {
+              if (linkedPull.errorDetails?.status !== 401 || !linkedPull.errorDetails?.accountId) return
+              setReauthRequest({ accountId: linkedPull.errorDetails.accountId, source: 'changes', root: activeRepo })
+              openSettings()
+            },
             unread: linkedPull.data !== null && linkedPull.data.linked === true
               ? Math.max(0, (Array.isArray(linkedPull.data.comments) ? linkedPull.data.comments.length : 0)
                 - (readPrefs().pullSeen?.[linkedPull.data.accountId + '#' + linkedPull.data.number] ?? 0))
@@ -2314,22 +2368,17 @@ export function Panel(props) {
             t
           })
           : null,
-        /**
-         * 本地分支与远端不同步时的常驻提示。三种状态各自下一步不同：
-         *   never-pushed / ahead → 推送（带按钮）
-         *   remote-deleted       → 收尾（切回默认分支并删除本地分支，绝不普通推送重建已合并分支）
-         *   behind / diverged    → 不提示推送（那是该拉取/处理分叉），交给分支菜单的「拉取」。
-         * synced / unknown 什么都不显示。
-         */
-        status !== null && SYNC_HINT_STATES.includes(status.sync.state)
+        // 日常不同步状态统一一个动作；synced / unknown 不占空间。
+        status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || remoteAction.busy || remoteAction.error !== null)
           ? h(PushHint, {
             branch: status.branch,
             sync: status.sync,
             t,
-            onPush: pushBranchNow,
+            onSync: 同步当前分支,
             onCleanup: cleanupBranchNow,
             busy: remoteAction.busy,
-            error: remoteAction.error
+            error: remoteAction.error,
+            errorCode: remoteAction.errorCode
           })
           : null,
         // 提交框只在「有可操作的仓库」时存在：没有仓库时它既没有提交对象，
@@ -2340,6 +2389,7 @@ export function Panel(props) {
             message: commitMessage,
             stagedCount,
             changeCount,
+            mergePending: status?.inProgress === 'merge',
             busy: commitBusy,
             generating: commitGenerating,
             elapsedMs: generateElapsed,
@@ -2352,17 +2402,21 @@ export function Panel(props) {
             t
           }),
         h(ChangesList, {
+          key: activeRepo?.path ?? 'no-repo',
           status,
           loading: statusLoading && status === null,
           view: changesView,
           untrackedMode,
           selectedPath: selectedChangePath,
           onSelect: selectEntry,
+          onOpenFile: (path) => openRepositoryFiles(status.repoRoot, path),
           filter,
           collapsedGroups,
           onToggleGroup: toggleGroup,
           onStage: stageEntry,
           onDiscard: discardEntry,
+          onInspectIgnore: inspectIgnoreEntry,
+          onIgnore: ignoreEntry,
           pendingPath: stagePending,
           onStageGroup: stageGroup,
           pendingGroup: stagePending,
@@ -2371,9 +2425,10 @@ export function Panel(props) {
     }
   } else {
     leftPane = h(FileTree, {
-      rootPath: browseRoot === null ? null : browseRoot.path,
-      selectedPath: fileSelection === null ? null : fileSelection.path,
-      onSelectFile: selectFile,
+      key: browsePath,
+      rootPath: browsePath,
+      selectedPath: filePath,
+      onSelectFile: (path) => selectFile(browsePath, path),
       filter,
       loadDir,
       dirtyPaths,
@@ -2431,6 +2486,8 @@ export function Panel(props) {
     rightPane = h(RemoteDetail, {
       selection: remoteSelection,
       detail: remoteDetail,
+      mergedPulls: mergedPullsResource.state,
+      onLoadMergedPulls: loadMergedPulls,
       // 分支区：数据 + 各类操作都走 Panel，组件只做交互与错误呈现
       branchState: remoteBranches,
       onReloadBranches: () => loadRemoteBranches(remoteSelection),
@@ -2450,13 +2507,18 @@ export function Panel(props) {
       t
     })
   } else if (mode === MODE.changes) {
-    if (changesSelection === null) {
+    const allReposHidden = allGitRoots.length > 0 && gitRoots.length === 0
+    if (allReposHidden || changesSelection === null) {
       // 和 DiffView 用同一个容器壳，空态与有内容时的几何完全一致（居中，不贴左上角）
       rightPane = h('div', { className: 'dgp-viewer' },
         h(EmptyState, {
           icon: 'file-diff',
-          title: t('viewer.placeholderDiff')
+          title: t(allReposHidden ? 'roots.noVisible' : 'viewer.placeholderDiff')
         }))
+    } else if (previewChange) {
+      rightPane = h(MediaPreview, {
+        rootPath: diffRootPath, path: diffPath, oldPath: mediaOldPath, scope: diffSide, revision: diffNonce, t
+      })
     } else {
       rightPane = h(DiffView, {
         diff,
@@ -2470,22 +2532,27 @@ export function Panel(props) {
         t
       })
     }
-  } else if (fileSelection === null) {
+  } else if (filePath === null) {
     rightPane = h('div', { className: 'dgp-viewer' },
       h(EmptyState, {
         icon: 'file',
         title: t('viewer.placeholder')
       }))
+  } else if (mediaKind(filePath) !== null) {
+    rightPane = h(MediaPreview, {
+      rootPath: browsePath, path: filePath, scope: 'working', revision: fileNonce, t
+    })
   } else {
-    const path = fileSelection.path
-    const draft = drafts.get(path)
+    const path = filePath
+    const read = fileRead?.rootPath === browsePath && fileRead.path === path ? fileRead : null
+    const draft = draftsRootRef.current === browsePath ? drafts.get(path) : undefined
     const conflict = saveState.conflict !== null && saveState.conflict.path === path ? saveState.conflict : null
     rightPane = h(FileEditor, {
-      record: fileData,
+      record: read?.record ?? null,
       // 编辑器显示的是草稿内容；草稿还没有时退回磁盘内容
       text: draft === undefined ? null : draft.text,
-      loading: fileLoading,
-      error: fileError,
+      loading: read === null,
+      error: read?.error ?? null,
       path,
       wrap,
       dirty: draft !== undefined && draft.text !== draft.savedText,
@@ -2588,7 +2655,11 @@ export function Panel(props) {
     ref: bodyRef,
     style: { '--dgp-left-width': String(leftWidth) + 'px' }
   },
-  h('div', { className: 'dgp-pane-left' }, leftPane),
+  h('div', { className: 'dgp-pane-left' },
+    mode === MODE.files && browsePath !== null
+      ? h('div', { className: 'dgp-hint dgp-oneline', title: browsePath }, browsePath)
+      : null,
+    leftPane),
   h('div', {
     className: 'dgp-divider',
     ref: dividerRef,
@@ -2660,6 +2731,9 @@ export function Panel(props) {
 
   if (showSettings) {
     content = h(SettingsView, {
+      projectRoot: project.projectRoot,
+      ignoredPaths: project.ignoredPaths,
+      onSaveIgnoredPaths: saveIgnoredPaths,
       models: settingsState.models,
       commitModel: settingsState.commitModel,
       commitThinking: settingsState.commitThinking === true,
@@ -2679,6 +2753,14 @@ export function Panel(props) {
       onChangePostCommitPush: setPostCommitPush,
       accounts,
       providers,
+      reauthAccountId,
+      onReauthComplete: () => {
+        setShowSettings(false)
+        const request = reauthRequest
+        setReauthRequest(null)
+        if (request?.source === 'changes') loadLinkedPull(request.root)
+        if (request?.source === 'remote') loadRepos(request.accountId, 1, false)
+      },
       accountsBusy,
       accountsError,
       accountsNotice,
@@ -2686,7 +2768,7 @@ export function Panel(props) {
       onUpdateAccount: updateAccount,
       onReadToken: readAccountToken,
       onRemoveAccount: removeAccount,
-      onBack: () => setShowSettings(false),
+      onBack: () => { setShowSettings(false); setReauthRequest(null) },
       t
     })
   }

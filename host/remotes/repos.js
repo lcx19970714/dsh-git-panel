@@ -264,5 +264,28 @@ export function createRepos(deps) {
     return { path: targetPath, name: targetName, fullName }
   }
 
-  return { findAccount, listRepos, repoDetail, remoteBranches, deleteBranch, pullCounts, cloneRepo }
+  /**
+   * 单独按需加载关闭状态 PR；按归一化标志过滤普通关闭 PR。
+   */
+  async function mergedPulls(input, options = {}) {
+    const { provider, account } = await findAccount(input.accountId)
+    const fullName = requireFullName(input.fullName)
+    const pageSize = Number.isInteger(input.pageSize) && input.pageSize > 0 ? Math.min(input.pageSize, 50) : 10
+    const items = []
+    let truncated = false
+    // 两个平台均支持 all；合并状态只按平台返回的明确标记判断，不猜 closed 的语义。
+    for (let 页码 = 1; 页码 <= 10; 页码 += 1) {
+      const url = provider.apiBase + provider.repoPath(fullName) + provider.pullListPath(100, 'all') + '&page=' + 页码
+      const response = await request(fetchImpl, provider.authorize(url, account.token), {
+        headers: provider.headers(account.token)
+      }, options.signal)
+      const list = await readArray(response, 'PR')
+      items.push(...list.map(provider.pull.normalizePull).filter((pull) => pull.merged === true))
+      if (list.length < 100) break
+      if (items.length >= pageSize || 页码 === 10) { truncated = true; break }
+    }
+    return { total: Math.min(items.length, pageSize), items: items.slice(0, pageSize), truncated }
+  }
+
+  return { findAccount, listRepos, repoDetail, mergedPulls, remoteBranches, deleteBranch, pullCounts, cloneRepo }
 }

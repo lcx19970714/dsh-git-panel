@@ -21,7 +21,8 @@ import { Icon } from '../ui/Icon.js'
 import { useTreeCursor } from '../ui/useTreeCursor.js'
 import { basename, matchesFilter, parentChain } from '../util/paths.js'
 import { childPath, orderTreeEntries } from '../util/changes.js'
-import { describeError } from '../api.js'
+import { describeError, revealFile } from '../api.js'
+import { PopupMenu, MenuItem } from '../ui/Menu.js'
 import { EmptyState, InlineNote } from './States.js'
 
 export function FileTree(props) {
@@ -33,12 +34,14 @@ export function FileTree(props) {
   const levelsRef = useRef(new Map())
   /** relPath -> AbortController */
   const controllersRef = useRef(new Map())
-  /** 根切换 / 刷新的世代号：晚到的响应据此丢弃。 */
-  const generationRef = useRef(0)
-  const previousRootRef = useRef(rootPath)
-
+  const [菜单, 设置菜单] = useState(null)
+  const [打开错误, 设置打开错误] = useState(null)
+  const 打开控制器 = useRef(null)
+  const 错误节点 = useRef(null)
+  useEffect(() => { if (打开错误 !== null) 错误节点.current?.scrollIntoView({ block: 'nearest' }) }, [打开错误])
+  useEffect(() => () => 打开控制器.current?.abort(), [rootPath])
   const [tick, setTick] = useState(0)
-  const [expanded, setExpanded] = useState(() => new Set())
+  const [expanded, setExpanded] = useState(() => new Set(parentChain(selectedPath)))
 
   const bump = () => setTick((value) => value + 1)
 
@@ -57,12 +60,11 @@ export function FileTree(props) {
 
     const controller = new AbortController()
     controllersRef.current.set(key, controller)
-    const generation = generationRef.current
     levelsRef.current.set(key, { status: 'loading', entries: [], truncated: false, message: null })
     bump()
 
     loadDir(key, controller.signal).then((result) => {
-      if (generation !== generationRef.current) return
+      if (controller.signal.aborted) return
       levelsRef.current.set(key, {
         status: 'ok',
         entries: result.entries,
@@ -72,7 +74,7 @@ export function FileTree(props) {
       controllersRef.current.delete(key)
       bump()
     }, (error) => {
-      if (generation !== generationRef.current) return
+      if (controller.signal.aborted) return
       levelsRef.current.set(key, {
         status: 'failed',
         entries: [],
@@ -86,52 +88,22 @@ export function FileTree(props) {
 
   /* ------------------------------ 副作用 ------------------------------ */
 
-  // 根变化：清缓存、清展开状态、重读根目录；手动刷新（同一根）：保留展开状态重读。
-  // 卸载时同样 abort 掉全部在途请求。
+  // Panel 按根挂载文件树。刷新保留展开状态，卸载取消所有在途请求。
   useEffect(() => {
-    generationRef.current += 1
-    abortAll()
+    if (!hasRoot) return undefined
     levelsRef.current.clear()
-
-    const rootChanged = previousRootRef.current !== rootPath
-    previousRootRef.current = rootPath
-
-    if (rootChanged) {
-      setExpanded(new Set())
-      if (hasRoot) request('')
-      else setTick((value) => value + 1)
-      return abortAll
-    }
     request('')
     for (const dirPath of expanded) request(dirPath)
     return abortAll
-    // eslint-disable-next-line -- 只跟随根与手动刷新序号
   }, [rootPath, reloadNonce])
 
-  // 任何「已展开但还没缓存」的目录都在渲染后补一次请求（展开、自动展开、临时失败重试都走这里）。
+  // 手动展开的目录跟首次定位一样，复用同一份目录缓存。
   useEffect(() => {
     if (!hasRoot) return
     for (const dirPath of expanded) {
-      if (dirPath === '') continue
       if (!levelsRef.current.has(dirPath)) request(dirPath)
     }
-  }, [expanded, tick, hasRoot])
-
-  // 外部改 selectedPath 时，把它的祖先链展开（缺失的层级由上面的副作用加载）。
-  useEffect(() => {
-    if (!hasRoot || selectedPath === null) return
-    const ancestors = parentChain(selectedPath)
-    if (ancestors.length === 0) return
-    setExpanded((previous) => {
-      let next = null
-      for (const dirPath of ancestors) {
-        if (previous.has(dirPath)) continue
-        if (next === null) next = new Set(previous)
-        next.add(dirPath)
-      }
-      return next === null ? previous : next
-    })
-  }, [rootPath, selectedPath, hasRoot])
+  }, [expanded, hasRoot])
 
   /* ------------------------------ 行模型 ------------------------------ */
 
@@ -241,6 +213,45 @@ export function FileTree(props) {
     if (index >= 0) focusRow(index)
   }, [selectedPath, cursorRows])
 
+  function 关闭菜单(恢复焦点 = true) {
+    if (恢复焦点 && 菜单?.元素?.isConnected !== false) 菜单?.元素?.focus()
+    设置菜单(null)
+  }
+
+  function 打开菜单(event, row, index, 键盘 = false) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (row.other) return
+    focusRow(index)
+    const 元素 = rowRefs.current[index]
+    const 矩形 = 键盘 ? 元素.getBoundingClientRect() : { left: event.clientX, top: event.clientY, bottom: event.clientY }
+    设置菜单({ row, 元素, 矩形 })
+  }
+
+  function 行菜单事件(row, index) {
+    return {
+      onContextMenu: (event) => 打开菜单(event, row, index, event.clientX === 0 && event.clientY === 0),
+      onKeyDown: (event) => {
+        if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) 打开菜单(event, row, index, true)
+      },
+      'aria-haspopup': row.other ? undefined : 'menu'
+    }
+  }
+
+  async function 在资源管理器中打开() {
+    const 目标 = 菜单.row
+    关闭菜单()
+    设置打开错误(null)
+    打开控制器.current?.abort()
+    const 控制器 = new AbortController()
+    打开控制器.current = 控制器
+    try {
+      await revealFile({ rootPath, path: 目标.path }, { signal: 控制器.signal })
+    } catch (错误) {
+      if (!控制器.signal.aborted) 设置打开错误(describeError(错误, t))
+    }
+  }
+
   /* ------------------------------ 渲染 ------------------------------ */
 
   function renderRow(row) {
@@ -272,6 +283,7 @@ export function FileTree(props) {
         type: 'button',
         className: 'dgp-row',
         style: { '--dgp-depth': depth },
+        ...行菜单事件(row, index),
         'data-kind': 'dir',
         'data-dgp-entry': 'dir',
         'data-dgp-path': row.path,
@@ -307,6 +319,7 @@ export function FileTree(props) {
       type: 'button',
       className: 'dgp-row',
       style: { '--dgp-depth': depth },
+      ...行菜单事件(row, index),
       'data-kind': 'file',
       'data-dgp-entry': 'file',
       'data-dgp-path': row.path,
@@ -338,7 +351,7 @@ export function FileTree(props) {
     tabIndex: 0,
     'aria-label': t('mode.files'),
     'data-dgp-list': 'files',
-    onKeyDown: handleKeyDown
+    onKeyDown: (event) => { if (菜单 === null) handleKeyDown(event) }
   }, children)
 
   if (!hasRoot) {
@@ -363,6 +376,15 @@ export function FileTree(props) {
   }
 
   return container([
+    打开错误 === null ? null : h('div', { key: 'open-error', ref: 错误节点, role: 'alert' }, h(InlineNote, { tone: 'error' }, 打开错误)),
+    菜单 === null ? null : h(PopupMenu, {
+      key: 'file-menu', open: true, context: true, anchorRect: 菜单.矩形,
+      label: 菜单.row.name, onClose: 关闭菜单
+    }, h(MenuItem, {
+      dataKey: 'reveal', icon: 'folder-open',
+      label: t(菜单.row.kind === 'dir' ? 'file.openDirectory' : 'file.reveal'),
+      onClick: 在资源管理器中打开
+    })),
     filterNote === null ? null : h(InlineNote, { key: 'filter-note', tone: 'info' }, filterNote),
     h('ul', { key: 'level', className: 'dgp-level', role: 'none' }, rows.map((row) => renderRow(row)))
   ])

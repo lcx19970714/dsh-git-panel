@@ -1,5 +1,5 @@
 /**
- * host/config.js —— 外部仓库根配置（每个项目一份额外根列表）
+ * host/config.js —— 每个项目的外部仓库、隐藏根和扫描忽略路径
  *
  * 落盘位置：<DSH_HOME>/dsh-git-panel/roots.json
  *   DSH_HOME = process.env.DSH_HOME || ~/.dsh   ← **每次调用时解析**，不在模块加载期固化，
@@ -13,11 +13,14 @@
  *     },
  *     "hidden": {
  *       "<规范化的小写项目根>": ["<该项目的仓库根，正斜杠>", ...]
+ *     },
+ *     "ignored": {
+ *       "<规范化的小写项目根>": ["<项目相对路径或绝对路径>", ...]
  *     }
  *   }
  *
- * `projects` 是用户手工添加的外部仓库；`hidden` 是用户在「储存库」里主动隐藏的根
- * （例如项目里的测试夹具 / vendor 仓库）。两者都按项目隔离，路径都存规范化绝对路径。
+ * `projects` 是手工添加的仓库，`hidden` 是用户主动隐藏的根（两者存绝对路径）。
+ * `ignored` 只用于自动扫描，保留相对或绝对写法，方便用户编辑。
  *
  * 约束：
  *  - 原子写：先写 <file>.tmp-<random>，再 rename 覆盖；rename 在 Windows 上同样覆盖已存在文件。
@@ -30,7 +33,7 @@ import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import path from 'node:path'
 
-import { normalizeSlashes } from './git.js'
+import { GitError, normalizeSlashes } from './git.js'
 
 const CONFIG_VERSION = 1
 
@@ -74,6 +77,47 @@ function normalizeDirPath(dir) {
   return normalizeSlashes(path.resolve(dir.trim()))
 }
 
+/** 归一化忽略路径的展示形式，保留相对/绝对写法以及大小写。 */
+function normalizeIgnorePath(value) {
+  if (typeof value !== 'string' || value.trim() === '' || /[\0\r\n]/.test(value)) {
+    throw new GitError('bad-request', '忽略路径必须是非空的单行字符串')
+  }
+  const input = value.trim()
+  // Windows 的盘符相对路径取决于进程的每盘当前目录，不是项目相对路径。
+  // 单个前导斜杠路径也缺少盘符；完整的 UNC 路径仍可使用。
+  if (IS_WINDOWS && (/^[a-z]:(?![\\/])/i.test(input) || /^[\\/](?![\\/])/.test(input))) {
+    throw new GitError('bad-request', `忽略路径需要完整的绝对路径或项目相对路径：${input}`)
+  }
+  const normalized = path.normalize(input)
+  const root = path.parse(normalized).root
+  const display = root === normalized ? normalized : normalized.replace(IS_WINDOWS ? /[\\/]+$/ : /\/+$/, '')
+  return IS_WINDOWS ? normalizeSlashes(display) : display
+}
+
+function normalizeIgnoreList(projectRoot, paths, strict) {
+  if (!Array.isArray(paths)) {
+    if (!strict) return []
+    throw new GitError('bad-request', 'paths 必须是忽略路径数组')
+  }
+  const seen = new Set()
+  const normalized = []
+  for (const item of paths) {
+    let display
+    try {
+      display = normalizeIgnorePath(item)
+    } catch (error) {
+      if (strict) throw error
+      continue
+    }
+    const absolute = path.resolve(projectRoot, display)
+    const key = IS_WINDOWS ? absolute.toLowerCase() : absolute
+    if (seen.has(key)) continue
+    seen.add(key)
+    normalized.push(display)
+  }
+  return normalized
+}
+
 /* ------------------------------------------------------------------ 日志 */
 
 /** 允许调用方注入 ctx.logger；没有就用 console.warn（绝不因为日志失败而抛）。 */
@@ -103,7 +147,7 @@ function describe(error) {
 /* ------------------------------------------------------------------ 读写 */
 
 function emptyConfig() {
-  return { version: CONFIG_VERSION, projects: {}, hidden: {} }
+  return { version: CONFIG_VERSION, projects: {}, hidden: {}, ignored: {} }
 }
 
 /** 一组「项目键 → 路径列表」的归一化（projects 与 hidden 共用同一套规则）。 */
@@ -142,8 +186,14 @@ function normalizeConfig(parsed) {
   const config = emptyConfig()
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return config
   normalizeProjectLists(parsed.projects, config, 'projects')
-  // 老配置文件没有 hidden 段：解析结果就是空列表，不需要额外的兼容分支
   normalizeProjectLists(parsed.hidden, config, 'hidden')
+  if (parsed.ignored && typeof parsed.ignored === 'object' && !Array.isArray(parsed.ignored)) {
+    for (const [rawKey, rawList] of Object.entries(parsed.ignored)) {
+      if (!path.isAbsolute(rawKey)) continue
+      const normalized = normalizeIgnoreList(rawKey, rawList, false)
+      if (normalized.length > 0) config.ignored[projectKey(rawKey)] = normalized
+    }
+  }
   return config
 }
 
@@ -166,7 +216,7 @@ async function quarantine(file, options, cause) {
 /**
  * 读取配置。
  * @param {{logger?: object}} [options]
- * @returns {Promise<{version: number, projects: Record<string, string[]>}>}
+ * @returns {Promise<{version: number, projects: Record<string, string[]>, hidden: Record<string, string[]>, ignored: Record<string, string[]>}>}
  */
 async function readConfig(options = {}) {
   const file = configPath()
@@ -229,6 +279,27 @@ function serialize(task) {
 }
 
 /* -------------------------------------------------------------- 对外 API */
+
+/** 返回某个项目的自动扫描忽略路径（副本）。 */
+export async function listIgnores(projectRoot, options = {}) {
+  const key = projectKey(projectRoot)
+  const config = await readConfig(options)
+  return config.ignored[key]?.slice() ?? []
+}
+
+/** 全量替换忽略路径；先校验整个列表，再修改磁盘。 */
+export async function setIgnores(projectRoot, paths, options = {}) {
+  const key = projectKey(projectRoot)
+  const next = normalizeIgnoreList(projectRoot, paths, true)
+  return serialize(async () => {
+    const config = await readConfig(options)
+    const current = config.ignored[key] ?? []
+    if (next.length === current.length && next.every((value, index) => value === current[index])) return
+    if (next.length === 0) delete config.ignored[key]
+    else config.ignored[key] = next
+    await writeConfig(config, options)
+  })
+}
 
 /** 某个项目已持久化的外部仓库根（副本）。 */
 export async function listExtras(projectRoot, options = {}) {

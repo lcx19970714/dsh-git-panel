@@ -129,7 +129,7 @@ DSH 的项目是以**会话的工作目录（cwd）**为中心的，但「git �
 
 **通用**
 
-- 变更区顶部是「储存库」列表（VS Code 的 Repositories）：每个仓库一行，点选切换下方变更区，可折叠；外部仓库行尾可移除，标题行 `+` 添加。**有改动的仓库行尾显示改动规模**（文件数 + `+N −N`，由 `roots/stats` 一次查完所有仓库；二进制文件只计文件数、行数不编 0），单个仓库读失败只在该行给一个可悬停的 `!`，不影响其它行。当前分支是贴在行最右侧的按钮，点仓库名只选中仓库，只有点这个按钮才打开分支菜单；菜单里可切到已有分支，也可在底部输入名字创建新分支：创建区能选「从」哪里开始（默认当前分支；其它本地分支标「（本地）」、远端分支标「（远端）」，选了非当前分支会补一句人话说明新分支从哪开始、改动会怎样），并决定是否「创建后切换」；工作区脏时先显示改动计数（`当前 main · 3 处改动（1 已暂存 · 2 未暂存）`）；合并 / 变基 / 拣选 / 回滚进行中时只留「只建分支」一个出口；跨起点撞车时把重叠文件摊开，给两个零风险出口：「改为从当前分支创建」/「只建分支」（不切换、改动不动）。用不上的根（测试夹具、vendor 仓库）可以在行尾隐藏：只是从储存库里收起，仓库本身不动，配置持久化在 `roots.json` 的 `hidden` 段；标题行的眼睛按钮展开「已隐藏」，在那里取消隐藏。项目根本身不给隐藏入口。文件模式固定浏览项目根，没有根选择器
+- 变更区顶部是「储存库」列表（VS Code 的 Repositories）：每个仓库一行，点选切换下方变更区，可折叠；外部仓库行尾可移除，标题行 `+` 添加。**有改动的仓库行尾显示改动规模**（文件数 + `+N −N`，由 `roots/stats` 一次查完所有仓库；二进制文件只计文件数、行数不编 0），单个仓库读失败只在该行给一个可悬停的 `!`，不影响其它行。当前分支是贴在行最右侧的按钮，点仓库名只选中仓库，只有点这个按钮才打开分支菜单；菜单里可切到已有分支，也可在底部输入名字创建新分支：创建区能选「从」哪里开始（默认当前分支；其它本地分支标「（本地）」、远端分支标「（远端）」，选了非当前分支会补一句人话说明新分支从哪开始、改动会怎样），并决定是否「创建后切换」；工作区脏时先显示改动计数（`当前 main · 3 处改动（1 已暂存 · 2 未暂存）`）；合并 / 变基 / 拣选 / 回滚进行中时只留「只建分支」一个出口；跨起点撞车时把重叠文件摊开，给两个零风险出口：「改为从当前分支创建」/「只建分支」（不切换、改动不动）。用不上的根（测试夹具、vendor 仓库）可以在行尾隐藏：只是从储存库里收起，仓库本身不动，配置持久化在 `roots.json` 的 `hidden` 段；标题行的眼睛按钮展开「已隐藏」，在那里取消隐藏。项目根本身不给隐藏入口。文件模式默认浏览工作区目录。双击仓库行或变更文件行后，文件模式以对应的 Git 根为浏览根，并按仓库相对路径展开和预览目标文件
 - 变更列表有两种显示方式，设置页与 `⋯` 菜单共用同一个偏好：**列表**（一行一个文件，文件名为主体、路径弱化在后，路径先截断）/ **树形**（按文件夹展开折叠）
 - 未跟踪文件有两种归属：**并进未暂存**（默认，VS Code 的 Changes 里同时有改动和新文件）或**单列未跟踪组**。批量按钮跟着分组内容走：合并模式是「全部暂存」（`git add -A`），分开模式才是「暂存已跟踪改动」（`git add -u`）+「只暂存新文件」（逐路径 `git add`）
 - 行尾动作按所在分组给（VS Code 的 SCM 行）：**未暂存 / 未跟踪**那一行是「退回（↶）+ 暂存（+）」，**已暂存**那一行只有「取消暂存（−）」，冲突行不给（退回会把冲突标记一起抹掉，先解决冲突）。退回**不可恢复**，所以它先就地展开一行确认（与删除分支同一套做法，不弹模态）；未跟踪文件的退回是**删除文件**（它没有 HEAD 版本可回），确认文案直接写明这一点。退回只作用于这一行对应的那一半：文件既有已暂存又有未暂存改动时，工作区回到索引，已暂存的部分留着。「退回到索引还是删掉文件」由宿主按**索引状态**判定，不采信客户端的分组（行是快照，可能过期）
@@ -195,9 +195,8 @@ DSH 的项目是以**会话的工作目录（cwd）**为中心的，但「git �
 不会静默产出坏包。
 
 **宿主与客户端的边界**：客户端只做展示与交互，一切文件系统与 git 操作都在宿主侧（插件 host 半体），
-通过 57 个 RPC 端点通信。写能力包括 `file/write`（必须带内容哈希）、`index/stage`（暂存/取消暂存）、`index/discard`（退回单个文件的改动：已跟踪 = 工作区回到索引，未跟踪 = 删除文件）、`commit`（smart commit：有暂存只提交暂存，没有则先全部暂存）、`branch/create`（选基准建分支、可选建完就切过去；基准是当前 HEAD 时未提交改动原样跟随，跨基准撞车直接拒绝并给两个零风险出口）、`branch/delete`（删除本地分支，默认只删已合并的）和 `branch/cleanup`（收尾「远端分支已被删除」的当前本地分支：取远程更新 → 切回默认分支并快进 → 删掉这条本地分支，一条链做完；只走 `branch -d`，不加强制删除）。
-git 层面的**远端写**只有 `branch/push`（把当前分支推到 origin，用本机 git 凭据，
-`git push --set-upstream origin <当前分支>`；失败按认证 / 非快进分类）。
+通过 64 个 RPC 端点通信。写能力包括 `file/write`（必须带内容哈希）、`index/stage`（暂存/取消暂存）、`index/discard`（退回单个文件的改动：已跟踪 = 工作区回到索引，未跟踪 = 删除文件）、`commit`（smart commit：有暂存只提交暂存，没有则先全部暂存）、`branch/create`（选基准建分支、可选建完就切过去；基准是当前 HEAD 时未提交改动原样跟随，跨基准撞车直接拒绝并给两个零风险出口）、`branch/delete`（删除本地分支，默认只删已合并的）和 `branch/cleanup`（收尾「远端分支已被删除」的当前本地分支：取远程更新 → 切回默认分支并快进 → 删掉这条本地分支，一条链做完；只走 `branch -d`，不加强制删除）。
+日常提交后的远端写统一走 `branch/sync`：获取 origin 最新引用，整合当前同名分支再普通推送；低层 `branch/push` 仍仅执行普通推送，供明确推送操作使用。两者都使用本机 git 凭据，不使用平台 API 令牌、不强推。
 `remote/fetch`（只更新远端跟踪引用，不动工作区与本地分支）与 `branch/pull`（fetch + 只允许快进）
 都不是写远端；`remote/branches` 是只读的（平台 API + 本地 refs 合成）。
 平台侧的写操作是 PR 审查/评论/合并与 `remote/branch/delete`（删远端分支）。
@@ -205,22 +204,28 @@ git 层面的**远端写**只有 `branch/push`（把当前分支推到 origin，
 
 | 端点 | 入参 | 返回 |
 |---|---|---|
-| `project/resolve` | `{sessionId?} \| {cwd?}` | `{projectRoot, roots[], warnings[]}` |
+| `project/resolve` | `{sessionId?} \| {cwd?}` | `{projectRoot, roots[], warnings[], ignoredPaths[]}` |
 | `roots/add` / `roots/remove` | `{projectRoot, path}` | 同上 |
-| `roots/hide` / `roots/unhide` | `{projectRoot, path}` | 同上；隐藏只持久化「不在储存库里显示」，不动仓库；项目本身报 `cannot-hide` |
+| `roots/ignore/set` | `{projectRoot, paths}` | 替换当前工作区的自动发现忽略列表并重新解析。`paths: []` 清空规则。`project/resolve` 和其他根变更端点也返回 `ignoredPaths` |
+| `roots/hide` / `roots/unhide` | `{projectRoot, path}` | 同上；隐藏只持久化「不在储存库里显示」，不动仓库；主仓库也可隐藏；非 Git 的项目浏览根不能隐藏 |
 | `roots/stats` | `{paths[]}` | `{summaries: [{path, counts, adds, dels, binary, truncated}]}`；一次把所有仓库的改动规模查完（宿主限并发 4，能命中 status 缓存）。单个仓库失败只回 `{path, error}`，不影响其它行；不是 Git 仓库/裸仓库同样按行报错，不拖垮整张列表 |
 | `status` | `{rootPath}` | `{branch, head, detached, upstream, ahead, behind, sync, files[], counts, truncated}`；`sync` 是本地分支与远端同名分支的关系，**是一个状态而不是布尔**：`{state, ahead, behind}`，`state` ∈ `unknown`（没有 origin / 游离 HEAD / 空仓库，无从判断）、`never-pushed`（远端没有对应引用，本地也没有上游配置 `branch.<name>.merge`）、`remote-deleted`（远端没有对应引用，但本地还留着上游配置 —— 推过、后来被删了）、`synced` / `ahead` / `behind` / `diverged`（远端引用存在，按 `rev-list --count --left-right refs/remotes/origin/<branch>...HEAD` 的双向差集判定）；`ahead` / `behind` 就是这两个方向各自独有的提交数 |
 | `diff` | `{rootPath, path, staged, untracked, contextLines, ignoreWhitespace}` | `{kind, hunks[], stats, language}` |
 | `remote/fetch` | `{rootPath}` | `{url, branch, head, upstream, ahead, behind, fetchedAt}`（执行 git fetch --prune） |
+| `file/reveal` | `{rootPath, path}` | `{opened:true}`；校验根内真实路径、存在性和文件类型后，复用 DSH `sessionController.openWorkspacePath`：文件用 `action:'reveal'` 定位，目录直接打开。打开的是 **DSH Host 所在电脑**的文件管理器；不可用/失败时显示错误，不执行文件、不拼 shell、不另设 fallback |
 | `file/read` | `{rootPath, path}` | `{kind, text, size, language, eol, bom, hash, lines}`（文本一律 LF 归一） |
+| `preview/read` | `{rootPath, path, scope, oldPath?}` | `{before, after}`；不存在的一侧为 `null`，存在的一侧含类型、大小及可预览字节（每侧最多 4 MiB）。`staged` 读 HEAD → 索引；`unstaged` 读索引 → 工作区；`working` / `untracked` 只读工作区。PDF.js 模块及静态资源走同源 GET，不经外部服务 |
 | `file/write` | `{rootPath, path, text, expectedHash, eol, bom}` 或 `{…, force:true}` | `{size, mtimeMs, hash}`；哈希不匹配 → `conflict` |
 | `index/stage` | `{rootPath, path, action}` | `{path, action}`；`stage` = `git add --`，`unstage` = `git restore --staged --` |
 | `index/discard` | `{rootPath, path}` | `{path, action, kind}`；`kind` ∈ `reverted` / `deleted`。「退回到索引还是删掉这个文件」由宿主按**索引状态**判定（`ls-files --error-unmatch`），不采信客户端的分组：已跟踪 → `git restore --worktree --`（只退工作区那一半，已暂存的不动）；未跟踪 → 删除文件 |
+| `ignore/probe` | `{rootPath, path}` | `{path, tracked}`；检查文件是否被索引或 HEAD 跟踪，供右键忽略时确认 |
+| `ignore/add` | `{rootPath, path, stopTracking?}` | `{path, tracked, stoppedTracking, rule, ignoreFile}`；向仓库根 `.gitignore` 添加精确文件规则，可选仅从索引移除并保留本地文件；不自动提交或推送，不清历史 |
 | `index/stage-group` | `{rootPath, scope}` | `{scope}`；整组暂存 / 取消暂存 |
 | `branches/list` | `{rootPath}` | `{branches, current, state}`；一次 for-each-ref 同时读 refs/heads 与 refs/remotes，按分支名合成一条：`{name, local, current, remote, upstream, ahead, behind, upstreamGone}`（`remote` 是远程名或 null，`local:false` 表示只有远程）；跳过 origin/HEAD 这类符号引用。`state` 是分支菜单要的全部现状，跟名单同一次往返取回：`{head, detached, unborn, inProgress, dirty}` —— `head` 是短 sha（`null` = unborn，空仓库还没有第一个提交）、`inProgress` ∈ `null / merge / rebase / cherry-pick / revert`（读 `.git/MERGE_HEAD`、`rebase-merge` / `rebase-apply`、`CHERRY_PICK_HEAD`、`REVERT_HEAD` 与 `sequencer`）、`dirty` 与 `status.counts` 同形但**不做行数统计**（菜单只要计数）；裸仓库明确报 `not-a-repository` |
 | `branch/track` | `{rootPath, remote, name}` | `{branch, head, upstream}`；`git switch -c <name> --track <remote>/<name>`，本地同名分支已存在报 `branch-exists` |
 | `branch/switch` | `{rootPath, name}` | `{branch, head}`；`git switch`，工作区怎么处理由 git 决定 |
 | `branch/create` | `{rootPath, name, base, checkout}` | 创建分支，可选建完立刻切过去；三个字段全部必填（缺一个就 `bad-request`）。返回 `{branch, head, previousBranch, previousHead, base:{ref, kind, sha}, switched, carried}`：`base.kind` ∈ `head / local / remote / commit`、`carried` 是创建后的工作区脏计数（与 `status.counts` 同形）。不 stash、不 force，撞车直接拒绝。流程与错误码见下面「创建分支约定」 |
+| `branch/sync` | `{rootPath}` | 固定流程：检查干净工作区及未完成 Git 操作 → `fetch --prune origin` → 合并 origin 同名分支（快进或正常合并）→ 普通 push。冲突保留现场，停止推送；脏工作区/进行中操作/已删除远端分支明确拒绝。不自动 stash、rebase、强推或重试，失败后刷新状态，提交成功不因同步失败而回滚。 |
 | `branch/push` | `{rootPath}` | `{branch, head, upstream, output}`；把**当前**分支推到 origin：`git push --set-upstream origin <当前分支>`（一条命令同时覆盖「从没推过 / 已经推过」，上游已存在时只是重新确认）。凭据用本机 git（SSH key / 凭据管理器），与 `branch/pull` 的 fetch 同口径。游离 HEAD → `detached-head`、空仓库 → `unborn`、没有 origin → `no-remote`、远端拒绝认证 → `git-auth-failed`、远端有你没有的提交 → `not-fast-forward`（提示先拉取）。**它只执行推送、不判断此刻该不该推**：`remote-deleted` 该收尾而不是推送，那由 `status.sync` 决定、由界面只给收尾按钮 |
 | `branch/cleanup` | `{rootPath}` | `{branch, base, deleted: true, current, steps[]}`；收尾「远端分支已被删除」的当前本地分支，宿主一次做完：`fetch --prune origin` → 切到远端默认分支（`refs/remotes/origin/HEAD`；本地没有就 `switch -c <base> --track origin/<base>`）→ `merge --ff-only origin/<base>` → `git branch -d <branch>`。不做强删（`-D` 只在用户到分支菜单里显式点「强制删除」时用）。错误码：`detached-head`、`no-remote`、`no-default-branch`（origin/HEAD 缺失，不去猜 main/master）、`on-default-branch`（当前就在默认分支上）、`not-fast-forward`（本地默认分支与远端分叉，停下来并给 `details.steps`）、`branch-unmerged`（已切回默认分支但分支有未合并提交，拒绝删除，`details` 含 `{branch, base, steps}`） |
 | `branch/delete` | `{rootPath, name, force?}` | `{name, deleted, forced}`；`git branch -d`（force 时 `-D`）。当前分支 `current-branch`、不存在 `branch-not-found`、未合并 `branch-unmerged`（提示用强制删除） |
@@ -390,13 +395,10 @@ release 页、失败给 error 并说清原因。
 **同步状态提示约定**（`PushHint` 组件，**唯一渲染点：变更页签**）：
 
 - **`status.sync` 是七态之一，不是一个布尔**：`unknown` / `never-pushed` / `remote-deleted` /
-  `synced` / `ahead` / `behind` / `diverged`。界面按「下一步该做什么」分三种显示，
-  而不是按「推没推过」分两种：
-  - `never-pushed` / `ahead` → **推送提示**：说明 + 可照抄的 `git push -u origin <当前分支>`
-    （`user-select: all`）+「**推送到远端**」按钮；
+  `synced` / `ahead` / `behind` / `diverged`。日常界面只提供一个同步动作：
+  - `never-pushed` / `ahead` / `behind` / `diverged` → **同步提示**：说明待同步提交数，点击「同步」执行获取、整合、推送；分叉时默认正常合并，不要求用户选择 merge/rebase，也不展示必定失败的快进按钮；
   - `remote-deleted` → **收尾提示**：说明「远端分支已被删除（PR 合并后常见）」+
     「收尾：切到默认分支并删除本地分支」按钮，**不给推送按钮、也不显示 push 命令**；
-  - `behind` / `diverged` → 不显示推送提示：那是「该拉取 / 处理分叉」，入口在分支菜单的「拉取当前分支最新代码」；
   - `synced`（已经一致）与 `unknown`（无从判断）什么都不显示，不能误报。
 - **`remote-deleted` 为什么不能提示普通推送**：PR 合并后删分支是常态，本地还留着上游配置
   （`branch.<name>.merge`，`git push -u` 写下的，删远端分支不会清它）。这时再推一次会把**已合并删除的分支
@@ -409,9 +411,7 @@ release 页、失败给 error 并说清原因。
   不去猜 main/master；本地默认分支与远端分叉就停在 `not-fast-forward` 并给出已完成的步骤 `details.steps`；
   删除只用 `branch -d`，分支有未合并提交时报 `branch-unmerged`（已切回默认分支、但没删分支），
   要不要强制删除留给用户到分支菜单里显式点。**收尾永不做强删（`-D` 只在显式点「强制删除」时用）。**
-- **推送由宿主执行** `branch/push`：一条 `git push --set-upstream origin <当前分支>` 同时覆盖
-  「从没推过 / 已经推过」两种状态；凭据口径与 `branch/pull` 的 fetch 一致（本机 git 凭据，
-  插件不掺和令牌）。认证失败、远端有你没有的提交都翻译成可操作原因显示在提示块里，不弹窗、不吞。
+- **同步由宿主执行** `branch/sync`：先验证工作树与 Git 操作状态，再获取 origin，同名远端存在就整合并普通推送；不自动变基或暂存工作区。冲突保留现场并停止，解决冲突后由用户提交再同步。认证与网络失败直接显示原因，不换策略，不自动重试。
 - **`sync` 只有一个来源**：宿主 `status.sync`。`pr/prepare` 不返回「是否已推送」 —— 那是同一事实的第二份快照，
   会随表单停留而过期，也让两处提示对不上。真正的推送校验在 `pr/create`（绕过界面直接调接口也拦得住）。
 - 判定必须比对**远端跟踪引用的双向差集**，而不是「有没有 upstream」：`git push origin x`（不带 `-u`）推成功
@@ -421,15 +421,14 @@ release 页、失败给 error 并说清原因。
 - 两种形态的可测试属性：`data-dgp-sync="<state>"`（状态值，挂在提示条根上）、`data-dgp-push-run`、
   `data-dgp-cleanup-run`、`data-dgp-push-command`（只在推送形态出现）、`data-dgp-sync-error`（失败原因那一行）。
 
-**提交后自动推送**（客户端偏好，默认开）：
+**提交后自动同步**（客户端偏好，默认开）：
 
 - `postCommitPush` 存在**客户端 localStorage 的偏好里**（与 `changesView` / `untrackedMode` 同一个
   `usePref` store，key `postCommitPush`，默认 `true`），**不在** `settings.json`、也不在 `settings/get` 接口里
-  —— 它是每个浏览器/用户的操作习惯，不是仓库或模型的配置。设置页有「提交后自动推送」（开 / 关，默认「开」），
+  —— 它是每个浏览器/用户的操作习惯，不是仓库或模型的配置。设置页有「提交后自动同步」（开 / 关，默认「开」），
   可测试属性 `data-dgp-settings="post-commit-push"`。
-- 行为：提交成功后自动调 `branch/push`。**推送失败不影响这次提交**：提交成功的结果照常提示，
-  失败原因显示在 `PushHint` 提示条里（`data-dgp-sync-error`），不弹窗、不回滚提交。
-- 关掉它之后，推送只由提示条上的「推送到远端」按钮触发 —— 提交本身不依赖推送成功。
+- 行为：提交成功后自动调 `branch/sync`。**同步失败不影响这次提交**：提交成功的结果照常提示，失败原因留在同步提示条；无论同步成败都重新读取工作区，合并冲突立即反映到文件列表。
+- 关掉它之后，仅用户点击「同步」才同步；提交与同步各自有明确结果，不回滚本地提交。
 
 **评论转会话（AI 处理反馈）**：PR 详情每条评论有「让 AI 处理」，调 `remote/pull/session-review`
 并带 `comment {id, author, body, createdAt}`；宿主用 `buildCommentSessionPrompt` 生成指令：
@@ -555,6 +554,7 @@ Gitee 的「此 Pull Request 存在冲突，请先解决冲突再继续操作」
 | 端点 | 入参 | 返回 |
 |---|---|---|
 | `remote/detail` | `{accountId, fullName, pageSize?}` | `{repo, issues:{total,items}, pulls:{total,items}, failures}`；总数由 provider 的 `countsPath` 单独取：GitHub 的 issues 走 search 的 `total_count`（`type:issue` 天然排除 PR），pulls 与 Gitee 两者都用列表的 Link 末页 / `total_count`；拿不到就是 `null`（界面显示「数量未知」） |
+| `remote/merged-pulls` | `{accountId, fullName, pageSize?}` | `{total, items, truncated}`；按需分页查询 `state=all`（每页100，最多10页），只返回 normalize 后 `merged=true` 的 PR；total 是当前显示列表长度，不冒充仓库已合并总数 |
 | `remote/pr-counts` | `{accountId, fullNames[]}` | `{counts: {fullName: number\|null}, failures}`；每个仓库一次 per_page=1 请求，上限 50 个、并发 6 |
 | `remote/branches` | `{accountId, fullName, rootPaths?}` | `{provider, htmlUrl, defaultBranch, remoteKnown, localKnown, truncated, counts, branches[], local, failures}`；远端分支走平台 API（最多 10 页、到上限报 `truncated`），本地状态由 `rootPaths` 里 origin 匹配的仓库读出来再合成一条（`mergeBranches`）：每行 `{name, local, current, remote, default, protected, remoteSha, upstream, ahead, behind, upstreamGone, upstreamMissing, remoteUpdated}`。远端/本地任一侧失败只记进 `failures` 并把 `*Known` 置 false，另一侧照常返回 |
 | `remote/branch/delete` | `{accountId, fullName, name}` | `{name, deleted}`；平台 DELETE。默认分支 `default-branch`、受保护 `protected-branch`，其余错误原样上抛 |
@@ -613,7 +613,7 @@ node scripts/install-profile.mjs --dry-run
 | `remote` | 远端地址 → 网页地址（scp/ssh/https/git 形式）、凭据不入地址栏、本地路径 → null |
 | `build` | 打包器：产物无残留 import/export、能真跑、循环依赖报错 |
 | `git` | git 引擎（需要 `_sandbox/repo` 夹具：`node test/make-fixture.mjs`） |
-| `host` | 56 个端点的信封契约、错误码、文件写入（哈希/冲突/原子/EOL 保真）、暂存/取消暂存/提交、分支列表、切换/创建/删除本地分支、同步状态七态（`status.sync`）、收尾已删远端分支（`branch/cleanup`）、远端分支视图合成（`mergeBranches`）、代码托管账号（令牌存 DSH 凭据服务）、远端仓库列表与克隆、仓库发现（深层目录 / 联接 / 依赖树跳过 / 截断告警）、远端 fetch、配置持久化与损坏恢复 |
+| `host` | 56 个端点的信封契约、错误码、文件写入（哈希/冲突/原子/EOL 保真）、暂存/取消暂存/提交、分支列表、切换/创建/删除本地分支、同步状态七态（`status.sync`）、收尾已删远端分支（`branch/cleanup`）、远端分支视图合成（`mergeBranches`）、代码托管账号（令牌存 DSH 凭据服务）、远端仓库列表与克隆、仓库发现（一级子目录 / 联接 / 忽略路径 / 截断告警）、远端 fetch、配置持久化与损坏恢复 |
 | `client` | 产物装载 + `apply()` 契约 + 用假 react 真渲染 tab body（不需要浏览器）+ 样式表合法性（规则外不得有裸文本行，否则浏览器会吞掉下一条规则） |
 | `components` | 组件渲染契约：编辑器脏/冲突态、不可编辑占位、换行开关下的行号隐藏；远端仓库详情的分支区（本地/远端标签三态、当前/默认、加载/失败/未克隆、旧仓库数据不串台） |
 | `remotes` | 平台差异表与远端 API：仓库/PR 归一分页、令牌位置、分支列表与删除（默认分支拦截、protected 映射） |

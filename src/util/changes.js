@@ -309,6 +309,7 @@ export function statusSignature(status) {
     status.repoRoot,
     status.branch,
     status.head,
+    status.inProgress ?? '',
     status.detached === true ? 'detached' : 'attached',
     status.ahead,
     status.behind,

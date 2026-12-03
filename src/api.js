@@ -46,7 +46,9 @@ const MESSAGE_KEYS = {
   'model-failed': 'error.modelFailed',
   'model-truncated': 'error.modelFailed',
   // PR 有冲突不是「鉴权失败」：Gitee 用 403 表达冲突，宿主已按响应体区分成 pull-conflict
-  'pull-conflict': 'pull.conflict'
+  'pull-conflict': 'pull.conflict',
+  'sync-conflict': 'sync.conflict',
+  'dirty-worktree': 'sync.dirty'
 }
 
 /**
@@ -106,9 +108,17 @@ export function readDiff(payload, options) {
   return call('diff', payload, options)
 }
 
+export function readPreview(payload, options) {
+  return call('preview/read', payload, options)
+}
+
 /** 读文件文本内容（path 相对 rootPath）。 */
 export function readFile(payload, options) {
   return call('file/read', payload, options)
+}
+
+export function revealFile(payload, options) {
+  return call('file/reveal', payload, options)
 }
 
 /** 检测更新：宿主执行 `git fetch` 后返回最新 ahead/behind（只读，不动工作区）。 */
@@ -127,6 +137,14 @@ export function stageFile(payload, options) {
 }
 
 /** 退回单个文件的改动（未跟踪文件会被删除）。「退回成什么」由宿主按索引状态判定。 */
+export function probeIgnoreFile(payload, options) {
+  return call('ignore/probe', payload, options)
+}
+
+export function ignoreFile(payload, options) {
+  return call('ignore/add', payload, options)
+}
+
 export function discardFile(payload, options) {
   return call('index/discard', payload, options)
 }
@@ -167,6 +185,11 @@ export function listRemoteRepos(payload, options) {
 /** 仓库详情：代码概况 + 未关闭 issue/PR 数量 + 最近条目。 */
 export function remoteDetail(payload, options) {
   return call('remote/detail', payload, options)
+}
+
+/** 按需读取已合并 PR。 */
+export function remoteMergedPulls(payload, options) {
+  return call('remote/merged-pulls', payload, options)
 }
 
 /** 批量取若干仓库的未合并 PR 数量。 */
@@ -251,6 +274,11 @@ export function unhideRoot(payload, options) {
   return call('roots/unhide', payload, options)
 }
 
+/** 保存当前项目的自动发现忽略列表，并返回重新解析后的仓库。 */
+export function setRootIgnores(payload, options) {
+  return call('roots/ignore/set', payload, options)
+}
+
 /**
  * 「储存库」行的改动规模：每个仓库的改动文件数与增删行数。
  *
@@ -304,12 +332,11 @@ export function createBranch(payload, options) {
   return call('branch/create', payload, options)
 }
 
-/**
- * 推送当前分支到 origin（`git push --set-upstream origin <当前分支>`，用本机 git 凭据）。
- *
- * 网络写操作：超时给到 5 分钟。认证失败（`git-auth-failed`）与「远端有你没有的提交」
- * （`not-fast-forward`）都带可操作原因，界面直接显示宿主原文。
- */
+/** 获取 origin 更新、合并同名分支并普通推送；不自动重试或切换策略。 */
+export function syncBranch(payload, options) {
+  return call('branch/sync', payload, withTimeout(options, 300_000))
+}
+
 export function pushBranch(payload, options) {
   return call('branch/push', payload, withTimeout(options, 300_000))
 }

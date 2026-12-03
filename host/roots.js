@@ -2,15 +2,15 @@
  * host/roots.js —— 一个「项目」下的多根解析
  *
  * 三种根：
- *   primary    项目根本身（或其祖先）是 git 工作树 → 显示基准 = 项目根，repoRoot = 仓库根；
- *              项目根本身**不在**任何工作树里时，合成一个浏览根（isGit:false, repoRoot:null），
- *              保证「文件浏览」在非仓库项目 / 多仓库项目里始终可用
- *   discovered 项目根下（深度 ≤ 2）发现的仓库；项目根本身是仓库时继续找子模块/嵌套仓库
- *   extra      用户手工添加并持久化到 config.js 的外部仓库
+ *   primary    项目根本身是 Git 工作树，否则合成浏览根（isGit:false, repoRoot:null）
+ *   discovered 仅检查项目根的直接子目录，即使项目根本身也是仓库
+ *   extra      用户手工添加并持久化的外部仓库
+ *
+ * 忽略路径只用于自动发现，包含项目根时用浏览根兜底，不影响手工仓库。
  *
  * 隐藏：用户可以把某个根从「储存库」里藏起来（持久化在 config.js 的 hidden 段）。
  * 被隐藏的根仍然解析、仍然带完整字段，只是多一个 `hidden: true` —— 由界面决定
- * 默认不显示、以及用「显示已隐藏」把它们放出来。项目根（primary）永远不能隐藏。
+ * 默认不显示，切到「显示全部」时可以恢复，包括项目自身的 Git 仓库。
  *
  * 设计要点：
  *  - 只做「便宜」的探测：resolveRepo（1 次 git）+ readHead（最多 4 次 git），
@@ -33,17 +33,8 @@ import {
   readHead,
   resolveRepo
 } from './git.js'
-import { addExtra, addHidden, listExtras, listHidden, removeExtra, removeHidden } from './config.js'
+import { addExtra, addHidden, listExtras, listHidden, listIgnores, removeExtra, removeHidden, setIgnores } from './config.js'
 
-/**
- * 子仓库扫描预算。
- *
- * 深度 4 覆盖 `packages/ui/examples/demo` 这类布局；超出的部分不静默丢弃 ——
- * 达到上限时 resolveRoots 会往 warnings 里写一条，用户能看到「可能还有仓库没列出」。
- */
-const MAX_DISCOVER_DEPTH = 4
-const MAX_DISCOVER_REPOS = 24
-const MAX_DISCOVER_DIRS = 8000
 const IS_WINDOWS = process.platform === 'win32'
 
 /* ---------------------------------------------------------------- 小工具 */
@@ -152,17 +143,10 @@ function dedupeById(roots) {
  *
  * @param {string} projectRoot 绝对路径
  * @param {{logger?: object, signal?: AbortSignal}} [options]
- * @returns {Promise<{projectRoot: string, roots: object[], warnings: string[]}>}
+ * @returns {Promise<{projectRoot: string, roots: object[], warnings: string[], ignoredPaths: string[]}>}
  */
 export async function resolveRoots(projectRoot, options = {}) {
-  if (typeof projectRoot !== 'string' || projectRoot.trim() === '') {
-    throw new GitError('bad-request', '缺少项目根目录 projectRoot')
-  }
-  if (!path.isAbsolute(projectRoot.trim())) {
-    throw new GitError('bad-request', `项目根目录必须是绝对路径：${projectRoot.trim()}`)
-  }
-
-  const projectDir = path.resolve(projectRoot.trim())
+  const projectDir = requireAbsolute(projectRoot, 'projectRoot')
   const normalizedProjectRoot = normalizeSlashes(projectDir)
   const warnings = []
   const drafts = []
@@ -176,10 +160,31 @@ export async function resolveRoots(projectRoot, options = {}) {
   }
   const projectIsDir = projectInfo?.isDirectory() === true
 
-  /* 1) 项目根本身在工作树里 → primary（git）；否则合成「浏览根」 */
-  let projectRepo = null
-  if (projectIsDir) projectRepo = await resolveRepo(projectDir)
-  if (projectRepo?.repoRoot && projectRepo.bare !== true) {
+  let ignoredPaths = []
+  try {
+    ignoredPaths = await listIgnores(projectDir, { logger: options.logger })
+  } catch (error) {
+    warnings.push(`读取扫描忽略路径失败：${describe(error)}`)
+  }
+
+  /* 1) 只枚举项目根及其直接子项，应用扫描忽略路径后才探测 .git。 */
+  let scan = { repos: [], truncated: false, scanned: 0 }
+  if (projectIsDir) {
+    try {
+      scan = await discoverRepos(projectDir, { ignoredPaths })
+    } catch (error) {
+      warnings.push(`扫描仓库失败：${describe(error)}`)
+    }
+  }
+  if (scan.truncated) {
+    warnings.push(
+      `子仓库扫描在达到上限时停止（已扫描 ${scan.scanned} 个目录、${scan.repos.length} 个仓库），可能还有仓库没有列出`
+    )
+  }
+
+  const rootHasGitMarker = scan.repos.some((item) => item.depth === 0)
+  const projectRepo = rootHasGitMarker ? await resolveRepo(projectDir, { exact: true }) : null
+  if (projectRepo?.repoRoot) {
     const repoRoot = toPosix(projectRepo.repoRoot)
     seenRepos.add(keyOf(repoRoot))
     drafts.push(
@@ -192,8 +197,8 @@ export async function resolveRoots(projectRoot, options = {}) {
       })
     )
   } else {
-    if (projectRepo?.bare === true) {
-      warnings.push(`项目目录是裸仓库，没有工作区：${normalizedProjectRoot}`)
+    if (rootHasGitMarker) {
+      warnings.push(`跳过无法读取的项目仓库：${normalizedProjectRoot}`)
     }
     // 浏览根：项目根不是 git 工作树时，客户端仍要能逐层浏览文件（isGit:false → 不查 status）。
     // repoRoot 为 null 表示「不是仓库」；id 用项目根自身，永远排第一，不参与 repoRoot 去重。
@@ -209,55 +214,34 @@ export async function resolveRoots(projectRoot, options = {}) {
     )
   }
 
-  /* 2) 嵌套工作树（项目根是仓库时也继续找子模块/多仓库项目） */
-  if (projectIsDir) {
-    let scan = { repos: [], truncated: false, scanned: 0 }
-    try {
-      scan = await discoverRepos(projectDir, {
-        includeRoot: false,
-        maxDepth: MAX_DISCOVER_DEPTH,
-        maxRepos: MAX_DISCOVER_REPOS,
-        maxDirs: MAX_DISCOVER_DIRS
+  /* 2) 直接子目录里的 Git 工作树。 */
+  const probes = await Promise.all(
+    scan.repos.filter((item) => item.depth === 1).map(async (item) => ({
+      dir: toPosix(item.path),
+      repo: await resolveRepo(item.path, { exact: true })
+    }))
+  )
+  probes.sort((a, b) => naturalCompare(a.dir, b.dir))
+
+  for (const probe of probes) {
+    if (!probe.repo?.repoRoot) {
+      // 无法读取或不是自己的工作树：只告警，不返回一个点开就报错的假仓库。
+      warnings.push(`跳过无法读取的仓库：${probe.dir}（无法解析自身 Git 工作树）`)
+      continue
+    }
+    const repoRoot = toPosix(probe.repo.repoRoot)
+    const repoKey = keyOf(repoRoot)
+    if (seenRepos.has(repoKey)) continue
+    seenRepos.add(repoKey)
+    drafts.push(
+      makeRoot({
+        id: repoRoot,
+        path: probe.dir,
+        repoRoot,
+        kind: 'discovered',
+        isGit: true
       })
-    } catch (error) {
-      warnings.push(`扫描子仓库失败：${describe(error)}`)
-    }
-    if (scan.truncated) {
-      warnings.push(
-        `子仓库扫描在达到上限时停止（已扫描 ${scan.scanned} 个目录、${scan.repos.length} 个仓库），可能还有仓库没有列出`
-      )
-    }
-
-    const probes = await Promise.all(
-      scan.repos.map(async (item) => ({
-        dir: toPosix(item.path),
-        // .git 存在但 rev-parse 失败（损坏、权限、裸仓库）时 repo 为 null
-        repo: await resolveRepo(item.path)
-      }))
     )
-    probes.sort((a, b) => naturalCompare(a.dir, b.dir))
-
-    for (const probe of probes) {
-      if (!probe.repo?.repoRoot) {
-        // 有 .git 却读不出工作树（损坏 / 裸仓库目录）：它是「坏掉的仓库」，不是仓库根。
-        // 造一个 isGit:false 的根会让列表里出现一个永远报错的假仓库，所以只告警、不入列。
-        warnings.push(`跳过无法读取的仓库：${probe.dir}（git 命令失败）`)
-        continue
-      }
-      const repoRoot = toPosix(probe.repo.repoRoot)
-      const repoKey = keyOf(repoRoot)
-      if (seenRepos.has(repoKey)) continue
-      seenRepos.add(repoKey)
-      drafts.push(
-        makeRoot({
-          id: repoRoot,
-          path: probe.dir,
-          repoRoot,
-          kind: 'discovered',
-          isGit: true
-        })
-      )
-    }
   }
 
   /* 2.5) 用户隐藏的根：读一次，最后统一打标记（不影响解析与字段填充） */
@@ -333,6 +317,11 @@ export async function resolveRoots(projectRoot, options = {}) {
 
   /* 4) 兜底按 id 去重（浏览根 repoRoot 为 null，不参与 repoRoot 去重，也不能被顶掉），
         然后并行补 head / branch / upstream / ahead-behind（每个根只跑 readHead） */
+  const browseRoot = drafts[0]
+  if (!browseRoot.isGit && extraDrafts.some((draft) => keyOf(draft.id) === keyOf(browseRoot.id))) {
+    // 用户可以显式添加已被忽略的项目仓库；保留浏览根与手工仓库两个入口。
+    browseRoot.id = `browse:${normalizedProjectRoot}`
+  }
   const uniqueDrafts = dedupeById(drafts)
   await Promise.all(
     uniqueDrafts
@@ -353,25 +342,36 @@ export async function resolveRoots(projectRoot, options = {}) {
   )
 
   assignNames(uniqueDrafts)
-  // primary 是项目本身，隐藏它等于把面板关掉，没有意义 —— 只标记非 primary 的根
   for (const draft of uniqueDrafts) {
-    if (draft.kind === 'primary') continue
+    // 非 Git 的主目录是文件浏览入口，不是「储存库」中的行。
+    if (draft.kind === 'primary' && !draft.isGit) continue
     draft.hidden = hiddenKeys.has(keyOf(draft.repoRoot ?? draft.path))
   }
-  return { projectRoot: normalizedProjectRoot, roots: uniqueDrafts, warnings }
+  return { projectRoot: normalizedProjectRoot, roots: uniqueDrafts, warnings, ignoredPaths }
 }
 
-/* -------------------------------------------------------- 外部根的增删 */
+/* -------------------------------------------------------- 根配置修改 */
 
 function requireAbsolute(target, field) {
-  if (typeof target !== 'string' || target.trim() === '') {
-    throw new GitError('bad-request', `缺少参数 ${field}`)
+  if (typeof target !== 'string' || target.trim() === '' || target.includes('\0')) {
+    throw new GitError('bad-request', `参数 ${field} 必须是非空路径字符串`)
   }
   const value = target.trim()
   if (!path.isAbsolute(value)) {
     throw new GitError('bad-request', `参数 ${field} 必须是绝对路径：${value}`)
   }
   return path.resolve(value)
+}
+
+/** 保存某个项目的自动扫描忽略路径，并立即重新解析根。 */
+export async function setRootIgnores(projectRoot, paths, options = {}) {
+  const projectDir = requireAbsolute(projectRoot, 'projectRoot')
+  const info = await statOrNull(projectDir)
+  if (info && !info.isDirectory()) {
+    throw new GitError('not-a-directory', `项目根不是目录：${normalizeSlashes(projectDir)}`)
+  }
+  await setIgnores(projectDir, paths, { logger: options.logger })
+  return resolveRoots(projectDir, options)
 }
 
 /**
@@ -399,17 +399,6 @@ export async function addExtraRoot(projectRoot, dir, options = {}) {
 }
 
 /**
- * 项目自身的身份键集合：项目根目录，以及（项目根在工作树里时）它的仓库根。
- * 这两个都不能被隐藏 —— 隐藏 primary 等于把面板关掉。
- */
-async function projectIdentityKeys(projectDir) {
-  const keys = new Set([keyOf(projectDir)])
-  const repo = await resolveRepo(projectDir)
-  if (repo?.repoRoot) keys.add(keyOf(repo.repoRoot))
-  return keys
-}
-
-/**
  * 把一个根从「储存库」里隐藏（持久化）。存的是仓库根：与 resolveRoots 里
  * 用来匹配 `hidden` 的键一致，目录被移动/删除后记录也仍然有意义。
  *
@@ -421,9 +410,8 @@ export async function hideRoot(projectRoot, dir, options = {}) {
 
   const repo = await resolveRepo(target)
   const repoRoot = repo?.repoRoot ? toPosix(repo.repoRoot) : toPosix(target)
-  const identity = await projectIdentityKeys(projectDir)
-  if (identity.has(keyOf(repoRoot)) || identity.has(keyOf(target))) {
-    throw new GitError('cannot-hide', `项目本身不能隐藏：${normalizeSlashes(target)}`)
+  if (!repo?.repoRoot && keyOf(target) === keyOf(projectDir)) {
+    throw new GitError('cannot-hide', `项目目录不是 Git 工作树：${normalizeSlashes(target)}`)
   }
 
   await addHidden(projectDir, repoRoot, { logger: options.logger })

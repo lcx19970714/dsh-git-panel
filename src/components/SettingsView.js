@@ -5,14 +5,56 @@
  * 选项一律来自宿主读到的事实（模型目录、已保存账号），读不到就只展示错误，
  * 不给一个假的默认项。
  */
-import { h, useEffect, useRef, useState } from '../platform.js'
+import { h, useEffect, useId, useRef, useState } from '../platform.js'
 import { openExternalUrl } from '../util/openUrl.js'
 import { copyText } from '../util/clipboard.js'
 import { Icon } from '../ui/Icon.js'
 import { InlineNote } from './States.js'
 
+function RepositoryIgnores({ projectRoot, ignoredPaths, onSave, t }) {
+  const fieldId = useId()
+  const [draft, setDraft] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [feedback, setFeedback] = useState(null)
+  const savedText = ignoredPaths.join('\n')
+  const text = draft ?? savedText
+
+  async function save(event) {
+    event.preventDefault()
+    if (busy || text === savedText) return
+    setBusy(true)
+    setFeedback(null)
+    try {
+      const paths = text.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean)
+      await onSave(projectRoot, paths)
+      setDraft(null)
+      setFeedback({ tone: 'info', text: t('settings.ignoreSaved') })
+    } catch (error) {
+      setFeedback({ tone: 'error', text: error.message })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return h('form', { className: 'dgp-settings-field', method: 'post', onSubmit: save, 'aria-labelledby': `${fieldId}-label` },
+    h('label', { id: `${fieldId}-label`, htmlFor: fieldId, className: 'dgp-settings-label' }, t('settings.ignoreLabel')),
+    h('p', { id: `${fieldId}-hint`, className: 'dgp-settings-hint' }, t('settings.ignoreHint')),
+    h('textarea', {
+      id: fieldId, name: 'paths', className: 'dgp-input dgp-ignore-paths', rows: 3,
+      'aria-describedby': `${fieldId}-hint`, 'data-dgp-settings': 'ignored-paths',
+      value: text, readOnly: busy, autoComplete: 'off', autoCorrect: 'off', autoCapitalize: 'none', spellCheck: false,
+      onChange: (event) => { setDraft(event.target.value); setFeedback(null) }
+    }),
+    h('div', null, h('button', {
+      type: 'submit', className: 'dgp-btn', 'data-size': 'sm', 'data-dgp-settings': 'save-ignored-paths',
+      disabled: busy || text === savedText
+    }, t(busy ? 'settings.ignoreSaving' : 'settings.ignoreSave'))),
+    h('div', { role: 'status' }, feedback === null ? null
+      : h(InlineNote, { tone: feedback.tone }, feedback.text)))
+}
+
 export function SettingsView(props) {
-  const { models, accounts, providers, loading, error, saved, accountsBusy, accountsError, accountsNotice, commitModel: commitModelRef, reviewModel, commitThinking, commitReasoningEffort, changesView, untrackedMode, postCommitPush, t } = props
+  const { models, accounts, providers, loading, error, saved, accountsBusy, accountsError, accountsNotice, commitModel: commitModelRef, reviewModel, commitThinking, commitReasoningEffort, changesView, untrackedMode, postCommitPush, reauthAccountId, t } = props
   /** 回调集中在 props 上，渲染代码只关心「点了会发生什么」。 */
   const source = props
   const translate = t
@@ -38,6 +80,9 @@ export function SettingsView(props) {
   const [editing, setEditing] = useState(null)
   /** 编辑区的世代号：关闭 / 换账号后，旧的令牌读取结果不能再把编辑区「复活」。 */
   const editAttemptRef = useRef(0)
+  const reauthOpenedRef = useRef(null)
+  const reauthFocusedRef = useRef(null)
+  const editTokenInputRef = useRef(null)
 
   useEffect(() => {
     setProvider((previous) => (providers.some((item) => item.id === previous) ? previous : (providers[0]?.id ?? '')))
@@ -51,6 +96,29 @@ export function SettingsView(props) {
   }, [accounts, editing])
 
   const selected = providers.find((item) => item.id === provider) ?? null
+  const reauthAccount = accounts.find((account) => account.id === reauthAccountId)
+  const reauthProvider = providers.find((item) => item.id === reauthAccount?.provider)
+  const reauthEditing = editing?.id === reauthAccountId ? editing : null
+  useEffect(() => {
+    if (!reauthAccountId) {
+      reauthOpenedRef.current = null
+      reauthFocusedRef.current = null
+      return
+    }
+    if (reauthAccount === undefined || reauthOpenedRef.current === reauthAccountId) return
+    reauthOpenedRef.current = reauthAccountId
+    setProvider(reauthAccount.provider)
+    openEditing(reauthAccount)
+  }, [reauthAccountId, accounts])
+
+  useEffect(() => {
+    if (!reauthAccountId || reauthEditing === null || reauthFocusedRef.current === reauthAccountId) return
+    const input = editTokenInputRef.current
+    if (!input) return
+    reauthFocusedRef.current = reauthAccountId
+    if (typeof input.scrollIntoView === 'function') input.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    if (typeof input.focus === 'function') input.focus({ preventScroll: true })
+  }, [reauthAccountId, reauthEditing])
   // 每个平台的三步都不同（菜单路径、scope 名都不一样），文案按平台 id 取
   const steps = provider === 'gitee'
     ? ['accounts.guideGitee1', 'accounts.guideGitee2', 'accounts.guideGitee3'].map((key) => translate(key))
@@ -131,6 +199,7 @@ export function SettingsView(props) {
     if (editAttemptRef.current !== attempt) return
     if (result.ok === true) {
       patchEditing({ busy: false, token: '', notice: translate('accounts.updated') })
+      if (editing.id === reauthAccountId && submitted.token.trim() !== '') source.onReauthComplete()
       return
     }
     patchEditing({ busy: false, error: result.error })
@@ -153,6 +222,45 @@ export function SettingsView(props) {
       : null,
     error !== null
       ? h(InlineNote, { tone: 'error' }, error)
+      : null,
+    reauthAccountId !== null
+      ? h('div', { className: 'dgp-settings-field', 'data-dgp-accounts': 'reauth-section' },
+        h('label', { className: 'dgp-settings-label' }, translate('accounts.reauthenticateAs', { name: reauthAccount?.label ?? reauthAccountId })),
+        h('p', { className: 'dgp-settings-hint' }, translate('accounts.reauthenticateHint', { provider: reauthAccount?.providerLabel ?? '' })),
+        reauthProvider?.tokenUrl
+          ? h('button', {
+            type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-dgp-accounts': 'reauth-provider-link',
+            onClick: () => {
+              const result = openExternalUrl(reauthProvider.tokenUrl)
+              setTokenHint(result.opened ? 'opened' : reauthProvider.tokenUrl)
+            }
+          }, translate('accounts.reauthenticateOpenProvider'))
+          : null,
+        reauthEditing !== null
+          ? h('div', {
+            className: 'dgp-account-form', 'data-dgp-accounts': 'editor',
+            onKeyDown: (event) => {
+              if (event.key === 'Enter' && !event.isComposing && event.target.tagName === 'INPUT') {
+                event.preventDefault()
+                saveEditing()
+              }
+            }
+          },
+            h('input', {
+              className: 'dgp-input', 'data-dgp-accounts': 'edit-token', ref: editTokenInputRef, type: 'password',
+              autoComplete: 'new-password', autoCorrect: 'off', autoCapitalize: 'none', spellCheck: false,
+              'aria-label': translate('accounts.reauthenticateTokenLabel'),
+              placeholder: translate('accounts.reauthenticateTokenPlaceholder'),
+              value: reauthEditing.token, disabled: reauthEditing.busy,
+              onChange: (event) => patchEditing({ token: event.target.value, error: null })
+            }),
+            h('button', {
+              type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'primary',
+              'data-dgp-accounts': 'reauth-submit', disabled: reauthEditing.busy || reauthEditing.token.trim() === '',
+              onClick: saveEditing
+            }, translate(reauthEditing.busy ? 'accounts.saving' : 'accounts.reauthenticateSubmit')),
+            reauthEditing.error !== null ? h('div', { className: 'dgp-remote-status', role: 'alert' }, reauthEditing.error) : null)
+          : h('p', { className: 'dgp-settings-hint' }, translate('accounts.reauthenticateLoading')))
       : null,
     loading || error !== null
       ? null
@@ -247,6 +355,15 @@ export function SettingsView(props) {
       h('option', { value: 'off' }, translate('settings.postPushOff'))),
       h('p', { className: 'dgp-settings-hint' }, translate('settings.postPushHint'))),
 
+    props.projectRoot && Array.isArray(props.ignoredPaths)
+      ? h(RepositoryIgnores, {
+          key: props.projectRoot, projectRoot: props.projectRoot, ignoredPaths: props.ignoredPaths,
+          onSave: props.onSaveIgnoredPaths, t
+        })
+      : h('div', { className: 'dgp-settings-field' },
+          h('span', { className: 'dgp-settings-label' }, t('settings.ignoreLabel')),
+          h('p', { className: 'dgp-settings-hint' }, t('settings.ignoreUnavailable'))),
+
     /* ------------------------------ 代码托管账号 ------------------------------ */
     h('div', { className: 'dgp-settings-field' },
       h('label', { className: 'dgp-settings-label' }, translate('accounts.title')),
@@ -286,7 +403,7 @@ export function SettingsView(props) {
               closeEditing()
               return
             }
-            if (event.key === 'Enter' && event.target.tagName === 'INPUT') {
+            if (event.key === 'Enter' && !event.isComposing && event.target.tagName === 'INPUT') {
               event.preventDefault()
               saveEditing()
             }
@@ -315,6 +432,9 @@ export function SettingsView(props) {
             h('input', {
               className: 'dgp-input',
               'data-dgp-accounts': 'edit-token',
+              ref: editTokenInputRef,
+              type: 'password', autoComplete: 'new-password', autoCorrect: 'off', autoCapitalize: 'none', spellCheck: false,
+              'aria-label': translate('accounts.tokenReplaceHint'),
               placeholder: translate('accounts.tokenReplaceHint'),
               value: editing.token,
               disabled: editing.busy,
@@ -369,7 +489,7 @@ export function SettingsView(props) {
               h('span', null, editing.notice))
             : null,
           editing.error !== null
-            ? h('div', { className: 'dgp-remote-status', 'data-tone': 'error' }, h('span', null, editing.error))
+            ? h('div', { className: 'dgp-remote-status', 'data-tone': 'error', role: 'alert' }, h('span', null, editing.error))
             : null),
 
       accountsError !== null

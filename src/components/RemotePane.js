@@ -15,6 +15,7 @@
  * 表单里有「打开令牌页面」，提交结果就地显示（设置页那份引导仍然保留）。
  */
 import { h, useRef, useState } from '../platform.js'
+import { RemoteFailure } from './RemoteFailure.js'
 import { Icon } from '../ui/Icon.js'
 import { formatDateTime } from '../util/time.js'
 import { openExternalUrl } from '../util/openUrl.js'
@@ -27,6 +28,7 @@ function secondsOf(startedAt, now) {
 
 export function RemotePane(props) {
   const { accounts, accountId, repos, loading, error, hasMore, filter, selectedFullName, prCounts, clone, now, providers, t } = props
+  const authFailed = props.errorDetails?.status === 401
   /** 回调集中在 props 上：渲染代码里只关心「点了会发生什么」，不重新包装一层。 */
   const source = props
   const translate = t
@@ -180,8 +182,9 @@ export function RemotePane(props) {
   if (error !== null) {
     body = h('div', { className: 'dgp-state', 'data-dgp-remote': 'error' },
       h('div', { className: 'dgp-state-icon' }, h(Icon, { name: 'warning', size: 24 })),
-      h('div', { className: 'dgp-state-title' }, translate('remote.failedTitle')),
-      h('div', { className: 'dgp-state-desc' }, error),
+      h('div', { className: 'dgp-state-title' }, translate(authFailed ? 'remote.authFailedTitle' : 'remote.failedTitle')),
+      h('div', { className: 'dgp-state-desc', role: 'alert' }, error),
+      h(RemoteFailure, { details: props.errorDetails, accounts, onReauthenticate: source.onReauthenticate, t, marker: 'data-dgp-remote' }),
       h('button', {
         type: 'button',
         className: 'dgp-btn',

@@ -12,10 +12,10 @@ const MARGIN = 8
 
 /**
  * 浮层容器。
- * @param {{open: boolean, anchorRect: DOMRect|null, onClose: () => void, minWidth?: number, children: any}} props
+ * @param {{open: boolean, anchorRect: {left: number, top: number, bottom: number}, onClose: (restoreFocus?: boolean) => void, minWidth?: number, label?: string, context?: boolean, children: any}} props
  */
 export function PopupMenu(props) {
-  const { open, anchorRect, onClose, minWidth = 200, children } = props
+  const { open, anchorRect, onClose, minWidth = 200, label, context = false, children } = props
   const menuRef = useRef(null)
   const [placement, setPlacement] = useState(null)
 
@@ -42,19 +42,26 @@ export function PopupMenu(props) {
     setPlacement({ left, top, width })
   }, [open, anchorRect, minWidth])
 
+  useLayoutEffect(() => {
+    if (open && context) menuRef.current?.querySelector?.('[data-menu-key]:not(:disabled)')?.focus({ preventScroll: true })
+  }, [open, context, anchorRect])
+
   useEffect(() => {
     if (!open) return undefined
     const onKeyDown = (event) => {
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        onClose()
+        onClose(true)
+      } else if (context && event.key === 'Tab') {
+        // Return to the trigger before the browser advances the normal tab order.
+        onClose(true)
       }
     }
     const onPointerDown = (event) => {
       const node = menuRef.current
       if (node !== null && node.contains(event.target)) return
-      onClose()
+      onClose(false)
     }
     window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('pointerdown', onPointerDown, true)
@@ -62,7 +69,19 @@ export function PopupMenu(props) {
       window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('pointerdown', onPointerDown, true)
     }
-  }, [open, onClose])
+  }, [open, onClose, context])
+
+  const navigate = (event) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+    const items = Array.from(menuRef.current.querySelectorAll('[data-menu-key]:not(:disabled)'))
+    if (items.length === 0) return
+    event.preventDefault()
+    event.stopPropagation()
+    const index = items.indexOf(document.activeElement)
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+      : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+    items[next].focus()
+  }
 
   if (!open) return null
 
@@ -70,12 +89,15 @@ export function PopupMenu(props) {
     ? { left: -9999, top: -9999, minWidth }
     : { left: placement.left, top: placement.top, minWidth: placement.width }
 
-  return h('div', { className: 'dgp-menu-scrim', 'data-dgp-scrim': 'true' },
+  return h('div', { className: 'dgp-menu-scrim', 'data-dgp-scrim': 'true', 'data-context': context || undefined },
     h('div', {
       className: 'dgp-menu',
       ref: menuRef,
       style,
       role: 'menu',
+      'aria-label': label,
+      onKeyDown: context ? navigate : undefined,
+      onContextMenu: context ? (event) => event.preventDefault() : undefined,
       onPointerDown: (event) => event.stopPropagation()
     }, children))
 }

@@ -51,6 +51,9 @@ const logs = []
 /** path → 已注册的精确 Fetch 路由（模拟连接服务的 fetchRoutes 表）。 */
 const routes = new Map()
 let captured = null
+const 桌面调用 = []
+let 桌面可用 = true
+let 桌面失败 = false
 
 const fakeCtx = {
   connection: {
@@ -80,6 +83,14 @@ const fakeCtx = {
     callback(fakeCtx)
   },
   get(serviceName) {
+    if (serviceName === 'sessionController') return {
+      canOpenWorkspacePath: () => 桌面可用,
+      async openWorkspacePath(request, signal) {
+        桌面调用.push({ request, signal })
+        if (桌面失败) throw new Error('资源管理器启动失败')
+        return { opened: true }
+      }
+    }
     if (serviceName === 'sessionPersistence') {
       return {
         async stat(id) {
@@ -109,12 +120,13 @@ if (captured === null) {
  * @param {object} payload
  * @returns {Promise<object>} 解开的回包 result（{ok,...}）
  */
-async function callRoute(endpoint, payload) {
+async function callRoute(endpoint, payload, signal) {
   const path = plugin.routePathOf(endpoint)
   const route = routes.get(path)
   if (route === undefined) throw new Error('没有注册路由: ' + path)
   const rpcId = 'rpc-' + (++callRoute.seq)
   const request = {
+    signal,
     json: async () => ({ type: 'client-request', rpcId, method: 'dsh-git/' + endpoint, payload })
   }
   const response = await route.fetch(request)
@@ -126,7 +138,7 @@ async function callRoute(endpoint, payload) {
 callRoute.seq = 0
 
 /** 老的调用形态：直接按 endpoint 发一次请求（等价于客户端一次 rpc.call）。 */
-const handler = (endpoint, payload) => callRoute(endpoint, payload)
+const handler = (endpoint, payload, signal) => callRoute(endpoint, payload, signal)
 
 /* -------------------------------------------------------------- 工具函数 */
 
@@ -208,6 +220,35 @@ const tests = []
 function test(name, fn) {
   tests.push({ name, fn })
 }
+
+test('file/reveal：完整 RPC、原生 reveal/目录打开及路径安全', async () => {
+  桌面调用.length = 0
+  const 控制器 = new AbortController()
+  const 文件 = realpathSync(path.join(FIXTURE, 'src/app.js'))
+  assert.deepEqual(await callOk('file/reveal', { rootPath: FIXTURE, path: 'src/app.js' }, 控制器.signal), { opened: true })
+  assert.deepEqual(桌面调用.at(-1).request, { path: 文件, action: 'reveal' })
+  assert.equal(桌面调用.at(-1).signal, 控制器.signal)
+  await callOk('file/reveal', { rootPath: FIXTURE, path: 'src' })
+  assert.deepEqual(桌面调用.at(-1).request, { path: realpathSync(path.join(FIXTURE, 'src')) })
+  const 次数 = 桌面调用.length
+  for (const [载荷, 码] of [
+    [{ path: 'src/app.js' }, 'bad-request'],
+    [{ rootPath: FIXTURE, path: '../escape' }, 'outside-root'],
+    [{ rootPath: FIXTURE, path: '.git/config' }, 'forbidden-path'],
+    [{ rootPath: FIXTURE, path: 'not-existing-file.txt' }, 'not-found'],
+    [{ rootPath: FIXTURE, path: 'bad\0path' }, 'bad-request']
+  ]) assert.equal((await callFail('file/reveal', 载荷)).code, 码)
+  const 链接根 = tempDir('dgp-reveal-link-')
+  symlinkSync(FIXTURE, path.join(链接根, 'outside'), 'junction')
+  assert.equal((await callFail('file/reveal', { rootPath: 链接根, path: 'outside/src/app.js' })).code, 'outside-root')
+  assert.equal(桌面调用.length, 次数, '无效路径不能调用桌面')
+  桌面可用 = false
+  assert.equal((await callFail('file/reveal', { rootPath: FIXTURE, path: 'src/app.js' })).code, 'desktop-unavailable')
+  桌面可用 = true
+  桌面失败 = true
+  assert.match((await callFail('file/reveal', { rootPath: FIXTURE, path: 'src/app.js' })).message, /资源管理器启动失败/)
+  桌面失败 = false
+})
 
 test('会话级深度审阅：建到当前会话所属的工作区，不建成未分组的裸会话', async () => {
   const { findWorkspaceForSession, startSessionReview } = await import('../host/session-review.js')
@@ -685,7 +726,7 @@ test('文档与端点清单必须一致：数量一致，且每个端点都在�
 
 test('apply() 为每个 endpoint 注册一条 /api/dsh-git/* 的精确 Fetch 路由', async () => {
   assert.equal(plugin.name, 'dsh-git-panel')
-  for (const endpoint of ['project/resolve', 'roots/add', 'roots/remove', 'status', 'diff', 'file/read', 'tree/list']) {
+  for (const endpoint of ['project/resolve', 'roots/add', 'roots/remove', 'status', 'diff', 'preview/read', 'file/read', 'tree/list']) {
     assert.ok(plugin.ENDPOINTS.includes(endpoint), 'ENDPOINTS 缺少 ' + endpoint)
     const path = plugin.routePathOf(endpoint)
     assert.equal(path, '/api/dsh-git/' + endpoint, '路由路径')
@@ -695,8 +736,144 @@ test('apply() 为每个 endpoint 注册一条 /api/dsh-git/* 的精确 Fetch 路
     assert.equal(route.requestBody, 'buffered')
     assert.equal(typeof route.fetch, 'function')
   }
-  // 路由总数必须与端点清单一致（不多不少）
-  assert.equal(routes.size, plugin.ENDPOINTS.length, '路由数量')
+  const postRoutes = [...routes.values()].filter((route) => route.methods.includes('POST'))
+  assert.equal(postRoutes.length, plugin.ENDPOINTS.length, 'RPC 路由数量')
+})
+
+const PREVIEW_PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a/aYAAAAASUVORK5CYII=', 'base64')
+const PREVIEW_PDF = Buffer.from('%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n')
+
+const previewRecord = (kind, mime, bytes) => ({ kind, mime, size: bytes.length, base64: bytes.toString('base64') })
+const imagePreview = previewRecord('image', 'image/png', PREVIEW_PNG)
+const pdfPreview = previewRecord('pdf', 'application/pdf', PREVIEW_PDF)
+
+function previewFixture() {
+  const rootPath = tempDir('dgp-preview-')
+  const git = (...args) => execFileSync('git', args, { cwd: rootPath, stdio: 'pipe' })
+  git('init', '-q', '-b', 'main')
+  git('config', 'user.email', 'test@example.com')
+  git('config', 'user.name', 'Test User')
+  git('config', 'core.autocrlf', 'false')
+  const put = (name, bytes) => writeFileSync(path.join(rootPath, name), bytes)
+  const get = (scope, name, oldPath) => callOk('preview/read', { rootPath, scope, path: name, oldPath })
+  return { rootPath, git, put, get }
+}
+
+test('preview/read resolves unborn HEAD, staged, unstaged, working, untracked and deleted sides', async () => {
+  const { rootPath, git, put, get } = previewFixture()
+  put('image.dat', PREVIEW_PNG)
+  assert.deepEqual(await get('untracked', 'image.dat'), { before: null, after: imagePreview })
+  git('add', 'image.dat')
+  assert.deepEqual(await get('staged', 'image.dat'), { before: null, after: imagePreview })
+  git('commit', '-q', '-m', 'initial')
+
+  put('.gitattributes', 'image.dat filter=preview-test diff=preview-test\n')
+  git('config', 'filter.preview-test.clean', 'cat')
+  git('config', 'filter.preview-test.smudge', 'exit 1')
+  git('config', 'filter.preview-test.required', 'true')
+  git('config', 'diff.preview-test.textconv', 'exit 1')
+  put('image.dat', PREVIEW_PDF)
+  git('add', 'image.dat')
+  const working = Buffer.from('<html>')
+  put('image.dat', working)
+  const unsupported = { kind: 'unsupported', size: working.length }
+  assert.deepEqual(await get('staged', 'image.dat'), { before: imagePreview, after: pdfPreview })
+  assert.deepEqual(await get('unstaged', 'image.dat'), { before: pdfPreview, after: unsupported })
+  assert.deepEqual(await get('working', path.join(rootPath, 'image.dat')), { before: null, after: unsupported })
+  rmSync(path.join(rootPath, 'image.dat'))
+  assert.deepEqual(await get('unstaged', 'image.dat'), { before: pdfPreview, after: null })
+  git('add', '-u', '--', 'image.dat')
+  assert.deepEqual(await get('staged', 'image.dat'), { before: imagePreview, after: null })
+})
+
+test('preview/read accepts only explicitly supported binary MIME signatures', async () => {
+  const { put, get } = previewFixture()
+  const gif = Buffer.from('474946383961010001000000003b', 'hex')
+  const jpeg = Buffer.from('ffd8ffe00002ffd9', 'hex')
+  const webp = Buffer.alloc(22)
+  webp.write('RIFF'); webp.writeUInt32LE(14, 4); webp.write('WEBPVP8L', 8); webp.writeUInt32LE(2, 16)
+  const bmp = Buffer.alloc(58)
+  bmp.write('BM'); bmp.writeUInt32LE(58, 2); bmp.writeUInt32LE(54, 10); bmp.writeUInt32LE(40, 14)
+  const ico = Buffer.alloc(24)
+  ico.writeUInt32LE(0x00010000); ico.writeUInt16LE(1, 4); ico.writeUInt32LE(2, 14); ico.writeUInt32LE(22, 18)
+  const avif = Buffer.alloc(20)
+  avif.writeUInt32BE(20); avif.write('ftypavif', 4)
+  for (const [mime, bytes] of [['image/gif', gif], ['image/jpeg', jpeg], ['image/webp', webp],
+    ['image/bmp', bmp], ['image/x-icon', ico], ['image/avif', avif]]) {
+    put('no-extension', bytes)
+    assert.equal((await get('working', 'no-extension')).after.mime, mime)
+  }
+  put('document.pdf', Buffer.from('<!DOCTYPE html><script>alert(1)</script>'))
+  assert.equal((await get('working', 'document.pdf')).after.kind, 'unsupported')
+})
+
+test('preview/read sends rename oldPath only to the requested before side and uses literal Git paths', async () => {
+  const { git, put, get } = previewFixture()
+  put('[first].png', PREVIEW_PNG)
+  put('f.png', PREVIEW_PDF)
+  git('--literal-pathspecs', 'add', '--', '[first].png', 'f.png')
+  git('commit', '-q', '-m', 'initial')
+  git('mv', '[first].png', 'renamed.png')
+  assert.deepEqual(await get('staged', 'renamed.png', '[first].png'), { before: imagePreview, after: imagePreview })
+  put('renamed.png', PREVIEW_PDF)
+  assert.deepEqual(await get('unstaged', 'renamed.png'), { before: imagePreview, after: pdfPreview })
+  put('again.png', PREVIEW_PDF)
+  assert.deepEqual(await get('unstaged', 'again.png', 'renamed.png'), { before: imagePreview, after: pdfPreview })
+})
+
+test('preview/read rejects unsafe paths and bounds both worktree and Git blob bytes', async () => {
+  const { rootPath, git, put, get } = previewFixture()
+  put('fake.png', Buffer.from('<svg onload="bad()"/>'))
+  assert.equal((await get('working', 'fake.png')).after.kind, 'unsupported')
+  put('partial.png', PREVIEW_PNG.subarray(0, 24))
+  assert.equal((await get('working', 'partial.png')).after.kind, 'unsupported')
+  const big = { kind: 'oversized', size: 4 * 1024 * 1024 + 1 }
+  put('big.png', Buffer.alloc(big.size))
+  git('add', '--', 'big.png')
+  assert.deepEqual(await get('staged', 'big.png'), { before: null, after: big })
+  assert.deepEqual(await get('working', 'big.png'), { before: null, after: big })
+
+  const outside = tempDir('dgp-preview-outside-')
+  writeFileSync(path.join(outside, 'secret.png'), PREVIEW_PNG)
+  symlinkSync(outside, path.join(rootPath, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
+  assert.deepEqual(await get('working', 'linked/secret.png'), { before: null, after: { kind: 'error' } })
+  assert.deepEqual(await get('working', 'linked/missing.png'), { before: null, after: { kind: 'error' } })
+  if (process.platform === 'linux') {
+    execFileSync('mkfifo', [path.join(rootPath, 'pipe.png')])
+    assert.deepEqual(await get('working', 'pipe.png'), { before: null, after: { kind: 'error' } })
+  }
+  const payload = { rootPath, path: 'fake.png', scope: 'staged' }
+  for (const unsafePath of ['../secret.png', 'dir/../fake.png', '.GiT/HEAD', path.join(outside, 'secret.png')]) {
+    assert.equal((await callFail('preview/read', { ...payload, path: unsafePath })).code, 'forbidden-path')
+    assert.equal((await callFail('preview/read', { ...payload, oldPath: unsafePath })).code, 'forbidden-path')
+  }
+  assert.equal((await callFail('preview/read', { ...payload, scope: 'working', oldPath: 'old.png' })).code, 'bad-request')
+  assert.equal((await callFail('preview/read', { ...payload, scope: 'unknown' })).code, 'bad-request')
+  const result = await callRoute('preview/read', payload, AbortSignal.abort())
+  assert.equal(result.error.code, 'aborted')
+})
+
+test('PDF.js routes serve package-owned scripts and resources through exact GET paths', async () => {
+  const expected = {
+    'pdf.mjs': 'text/javascript; charset=utf-8',
+    'pdf.worker.mjs': 'text/javascript; charset=utf-8',
+    'standard_fonts/LiberationSans-Regular.ttf': 'font/ttf',
+    'cmaps/Adobe-Japan1-UCS2.bcmap': 'application/octet-stream',
+    'wasm/openjpeg.wasm': 'application/wasm',
+    'iccs/CGATS001Compat-v2-micro.icc': 'application/vnd.iccprofile'
+  }
+  for (const [asset, mime] of Object.entries(expected)) {
+    const route = routes.get(plugin.routePathOf(`preview/${asset}`))
+    assert.ok(route, `missing asset route: ${asset}`)
+    assert.deepEqual(route.methods, ['GET'])
+    const response = await route.fetch(new Request(`http://localhost${route.path}`))
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('content-type'), mime)
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff')
+    assert.ok((await response.arrayBuffer()).byteLength > 0)
+  }
+  assert.equal(routes.has(plugin.routePathOf('preview/../package.json')), false)
+  assert.equal(routes.has(plugin.routePathOf('preview/wasm/LICENSE_PDFJS_OPENJPEG')), false)
 })
 
 test('路由 fetch：信封校验 + method 匹配 + rpcId 原样回传', async () => {
@@ -726,8 +903,10 @@ test('路由 fetch：能拿到真实 status（走完整信封链路）', async (
 test('roots/stats：一次返回所有仓库的改动规模，坏仓库只影响自己那一行', async () => {
   const repoA = makeRepo(tempDir('dgp-stats-a-'))
   const repoB = makeRepo(tempDir('dgp-stats-b-'))
-  // A：一个已跟踪文件 +1 行，一个新文件 +2 行；B 保持干净
+  // A：已跟踪文件暂存 +1 行、未暂存 +1 行，新文件 +2 行；只计未暂存与新文件
   writeFileSync(path.join(repoA, 'hello.txt'), 'hello\nworld\n')
+  execFileSync('git', ['add', 'hello.txt'], { cwd: repoA, stdio: 'pipe' })
+  writeFileSync(path.join(repoA, 'hello.txt'), 'hello\nworld\nagain\n')
   writeFileSync(path.join(repoA, 'new.txt'), 'a\nb\n')
   const missing = path.join(tempDir('dgp-stats-none-'), 'missing')
 
@@ -737,7 +916,7 @@ test('roots/stats：一次返回所有仓库的改动规模，坏仓库只影响
   const a = result.summaries.find((item) => item.path === repoA.replace(/\\/g, '/'))
   assert.equal(a.counts.total, 2, '两个改动文件')
   assert.equal(a.counts.untracked, 1, '其中一个未跟踪')
-  assert.equal(a.adds, 3, '新增行数 = 已跟踪 1 + 新文件 2')
+  assert.equal(a.adds, 3, '新增行数 = 未暂存 1 + 新文件 2，不含已暂存行')
   assert.equal(a.dels, 0, '没有删除行')
 
   const b = result.summaries.find((item) => item.path === repoB.replace(/\\/g, '/'))
@@ -791,7 +970,7 @@ test('路由注册是进程内单例：重复 apply 只注册一次，最后一�
     logger: { info() {}, warn() {}, error() {}, debug() {} }
   }
 
-  const expected = fresh.ENDPOINTS.map((endpoint) => fresh.routePathOf(endpoint))
+  const expected = [...routes.keys()]
 
   // 两次 apply（HMR 重载会走到这里）不应该抛，也不应该注册两遍路由
   fresh.apply(fakeCtx2)
@@ -865,7 +1044,7 @@ test('config.addExtra 规范化、去重、并发写串行化', async () => {
   assert.ok(existsSync(config.configPath()))
 })
 
-test('project/resolve：cwd 解析出 primary + 嵌套 discovered', async () => {
+test('project/resolve：cwd 解析出 primary，跳过二级仓库', async () => {
   const value = await callOk('project/resolve', { cwd: FIXTURE })
   assert.equal(value.projectRoot, toPosix(path.resolve(FIXTURE)))
   assert.ok(Array.isArray(value.roots))
@@ -885,13 +1064,7 @@ test('project/resolve：cwd 解析出 primary + 嵌套 discovered', async () => 
   assert.equal(primary.dirty, undefined, 'resolveRoots 不应跑 status，dirty 必须留空')
   assert.equal(primary.name, 'repo')
 
-  const discovered = value.roots.filter((root) => root.kind === 'discovered')
-  assert.equal(discovered.length, 1, '应发现 1 个内嵌仓库：' + JSON.stringify(value.roots))
-  assert.ok(eqPath(discovered[0].path, path.join(FIXTURE, 'packages/sub-repo')))
-  assert.ok(eqPath(discovered[0].repoRoot, path.join(FIXTURE, 'packages/sub-repo')))
-  assert.equal(discovered[0].isGit, true)
-  assert.equal(discovered[0].branch, 'main')
-  assert.equal(discovered[0].name, 'sub-repo')
+  assert.deepEqual(value.roots.filter((root) => root.kind === 'discovered'), [])
 
   // 按 repoRoot 去重
   const ids = value.roots.map((root) => root.id.toLowerCase())
@@ -917,7 +1090,7 @@ test('project/resolve：活会话 / 冷会话（sessionPersistence）都能解�
 
 test('project/resolve：普通目录 → 浏览根 + 嵌套 discovered', async () => {
   const plain = tempDir('dgp-plain-')
-  const nestedRepo = makeRepo(path.join(plain, 'nested', 'repo'))
+  const nestedRepo = makeRepo(path.join(plain, 'repo'))
   mkdirSync(path.join(plain, 'docs'), { recursive: true })
 
   const value = await callOk('project/resolve', { cwd: plain })
@@ -1004,18 +1177,14 @@ test('project/resolve：普通目录（完全无 git）→ 单一浏览根，tre
 
 test('project/resolve：同名根用父目录名消歧', async () => {
   const plain = tempDir('dgp-twins-')
-  makeRepo(path.join(plain, 'one', 'twin'))
-  makeRepo(path.join(plain, 'two', 'twin'))
-
-  const value = await callOk('project/resolve', { cwd: plain })
-  assert.equal(value.roots.length, 3, '浏览根 + 2 个 discovered：' + JSON.stringify(value.roots))
+  makeRepo(path.join(plain, 'twin'))
+  const external = makeRepo(path.join(tempDir('dgp-twins-extra-'), 'two', 'twin'))
+  const value = await callOk('roots/add', { projectRoot: plain, path: external })
+  assert.equal(value.roots.length, 3, '浏览根 + discovered + extra：' + JSON.stringify(value.roots))
   assert.equal(value.roots[0].kind, 'primary')
   assert.equal(value.roots[0].isGit, false)
-  const names = value.roots
-    .filter((root) => root.kind === 'discovered')
-    .map((root) => root.name)
-    .sort()
-  assert.deepEqual(names, ['one/twin', 'two/twin'])
+  const names = value.roots.filter((root) => root.isGit).map((root) => root.name)
+  assert.deepEqual(names, [`${path.basename(plain)}/twin`, 'two/twin'])
   const ids = new Set(value.roots.map((root) => root.id.toLowerCase()))
   assert.equal(ids.size, 3, 'id 不应重复')
 })
@@ -1265,6 +1434,26 @@ test('branch/push：推到 origin 并设好上游；重复推没事；非快进 
   const plain = makeRepo(path.join(tempDir('dgp-push-noremote-'), 'repo'))
   const noRemote = await callRoute('branch/push', { rootPath: plain })
   assert.equal(noRemote.error.code, 'no-remote')
+})
+
+test('branch/sync：真实 RPC 同步成功且失败后清除工作区缓存', async () => {
+  const 远端 = tempDir('dgp-sync-rpc-remote-')
+  execFileSync('git', ['init', '--bare', '-q', '-b', 'main'], { cwd: 远端, stdio: 'pipe' })
+  const 本地 = makeRepo(tempDir('dgp-sync-rpc-local-'))
+  execFileSync('git', ['remote', 'add', 'origin', 远端], { cwd: 本地, stdio: 'pipe' })
+  const 结果 = await callOk('branch/sync', { rootPath: 本地 })
+  assert.equal(结果.pushed, true)
+  assert.equal(结果.upstream, 'origin/main')
+  const 原提交 = 结果.head
+  const 文件 = path.join(本地, 'hello.txt')
+  writeFileSync(文件, 'not committed\n')
+  const 失败 = await callRoute('branch/sync', { rootPath: 本地 })
+  assert.equal(失败.ok, false)
+  assert.equal(失败.error.code, 'dirty-worktree')
+  assert.equal(失败.error.details.stage, 'preflight')
+  const 状态 = await callOk('status', { rootPath: 本地 })
+  assert.equal(状态.files.some((条目) => 条目.path === 'hello.txt'), true)
+  assert.equal(execFileSync('git', ['rev-parse', '--short=7', 'main'], { cwd: 远端, stdio: 'pipe' }).toString('utf8').trim(), 原提交)
 })
 
 test('缺参错误的文案要带端点名：一眼看出是哪次调用缺字段', async () => {
@@ -1783,48 +1972,57 @@ test('remote/fetch：非仓库目录 → not-a-repository', async () => {
 })
 
 
-test('project/resolve：项目子目录里的仓库都要被发现（深层 / vendor / 联接），跳过依赖树与坏仓库', async () => {
-  // 不变量：项目根的「是不是仓库」只是第一层判断。子目录里只要有 .git（目录或 gitfile）
-  // 就是一棵独立工作树，必须逐个列出；找到之后不再深入（里面属于同一个工作树）。
-  // 目录联接在 Windows 上不会被 readdir 报成目录，必须显式跟进去。
+test('project/resolve：只发现项目自身和一级仓库，跳过深层、依赖和损坏的仓库', async () => {
   const project = tempDir('dgp-scan-')
-  writeFileSync(path.join(project, 'README.md'), '# project\n')
-
   const depth1 = makeRepo(path.join(project, 'repo-d1'))
-  const depth2 = makeRepo(path.join(project, 'group', 'repo-d2'))
-  const depth3 = makeRepo(path.join(project, 'a', 'b', 'repo-d3'))
-  const vendored = makeRepo(path.join(project, 'vendor', 'repo-vendor'))
-  const thirdParty = makeRepo(path.join(project, 'third_party', 'repo-third'))
-  const inNodeModules = makeRepo(path.join(project, 'node_modules', 'repo-nm'))
+  const vendor = makeRepo(path.join(project, 'vendor'))
+  makeRepo(path.join(project, 'group', 'repo-d2'))
+  makeRepo(path.join(project, 'a', 'b', 'repo-d3'))
+  makeRepo(path.join(project, 'node_modules'))
   const external = makeRepo(path.join(tempDir('dgp-scan-ext-'), 'external-repo'))
-  const linkPath = path.join(project, 'linked')
-  symlinkSync(external, linkPath, process.platform === 'win32' ? 'junction' : 'dir')
-
-  // 有 .git 但读不出工作树：只告警，不许造一个假的 isGit:false 根
+  symlinkSync(external, path.join(project, 'linked'), process.platform === 'win32' ? 'junction' : 'dir')
   mkdirSync(path.join(project, 'broken', '.git'), { recursive: true })
 
   const value = await callOk('project/resolve', { cwd: project })
-  const repos = value.roots.filter((root) => root.isGit === true).map((root) => root.repoRoot)
-
-  for (const expected of [depth1, depth2, depth3, vendored, thirdParty, external]) {
-    assert.ok(
-      repos.some((root) => eqPath(root, expected)),
-      '缺少仓库：' + expected + '\n实际：' + JSON.stringify(repos)
-    )
+  const repos = value.roots.filter((root) => root.isGit).map((root) => root.repoRoot)
+  assert.equal(repos.length, 3)
+  for (const expected of [depth1, vendor, external]) {
+    assert.ok(repos.some((root) => eqPath(root, expected)), '缺少仓库：' + expected)
   }
-  assert.ok(
-    !repos.some((root) => eqPath(root, inNodeModules)),
-    'node_modules 里的目录应整棵跳过'
-  )
-  assert.equal(
-    value.roots.filter((root) => root.kind === 'discovered' && root.isGit === false).length,
-    0,
-    '坏仓库不应变成列表里的假仓库'
-  )
-  assert.ok(
-    value.warnings.some((w) => w.includes('broken')),
-    '坏仓库必须留下告警：' + JSON.stringify(value.warnings)
-  )
+  assert.ok(value.warnings.some((warning) => warning.includes('broken')))
+  mkdirSync(path.join(depth1, 'src'))
+  const subdirectory = await callOk('project/resolve', { cwd: path.join(depth1, 'src') })
+  assert.equal(subdirectory.roots[0].isGit, false, '不向上识别父仓库')
+})
+
+test('roots/ignore/set：项目隔离、忽略 gitfile 工作树、立即生效并可恢复', async () => {
+  const project = makeRepo(path.join(tempDir('dgp-ignore-'), 'project'))
+  const worktree = path.join(project, 'worktree-ai')
+  execFileSync('git', ['worktree', 'add', '-q', '--detach', worktree], { cwd: project })
+  const similar = makeRepo(path.join(project, 'worktree-ai-keep'))
+  const ignoredBroken = path.join(project, 'broken')
+  mkdirSync(path.join(ignoredBroken, '.git'), { recursive: true })
+
+  const before = await callOk('project/resolve', { cwd: project })
+  assert.ok(before.roots.some((root) => eqPath(root.path, worktree)))
+  const saved = await callOk('roots/ignore/set', { projectRoot: project, paths: ['./worktree-ai/', ignoredBroken] })
+  assert.equal(saved.ignoredPaths.length, 2)
+  assert.ok(!saved.roots.some((root) => eqPath(root.path, worktree)))
+  assert.ok(saved.roots.some((root) => eqPath(root.path, similar)), '同名前缀不能误伤')
+  assert.ok(!saved.warnings.some((warning) => warning.includes('broken')), '忽略目录不探测 Git')
+  const reread = await callOk('project/resolve', { cwd: project })
+  assert.deepEqual(reread.ignoredPaths, saved.ignoredPaths)
+  const invalid = await callFail('roots/ignore/set', { projectRoot: project, paths: [' '] })
+  assert.equal(invalid.code, 'bad-request')
+  assert.deepEqual((await callOk('project/resolve', { cwd: project })).ignoredPaths, saved.ignoredPaths)
+  assert.deepEqual((await callOk('project/resolve', { cwd: worktree })).ignoredPaths, [])
+  const restored = await callOk('roots/ignore/set', { projectRoot: project, paths: [] })
+  assert.deepEqual(restored.ignoredPaths, [])
+  assert.ok(restored.roots.some((root) => eqPath(root.path, worktree)))
+
+  await callOk('roots/add', { projectRoot: project, path: worktree })
+  const ignoredWithExtra = await callOk('roots/ignore/set', { projectRoot: project, paths: ['worktree-ai'] })
+  assert.ok(ignoredWithExtra.roots.some((root) => root.kind === 'extra' && eqPath(root.path, worktree)))
 })
 
 test('外部根：存规范化路径，联接写法添加/移除都命中同一条记录', async () => {
@@ -1978,6 +2176,21 @@ test('index/stage：未暂存点加号进入已暂存，已暂存点减号回到
   const noteBack = after.files.find((file) => file.path === 'hello.txt')
   assert.equal(noteBack.staged, false, '减号之后应离开已暂存')
   assert.equal(noteBack.unstaged, true, '取消暂存应回到未暂存，工作区内容保留')
+})
+
+test('ignore 路由：探测跟踪后仅移除索引，保留本地并刷新缓存', async () => {
+  const dir = makeRepo(path.join(tempDir('dgp-ignore-route-'), 'repo'))
+  writeFileSync(path.join(dir, 'hello.txt'), 'local changed\n')
+  await callOk('status', { rootPath: dir })
+  const probe = await callOk('ignore/probe', { rootPath: dir, path: 'hello.txt' })
+  assert.equal(probe.tracked, true)
+  const result = await callOk('ignore/add', { rootPath: dir, path: 'hello.txt', stopTracking: true })
+  assert.equal(result.stoppedTracking, true)
+  assert.equal(readFileSync(path.join(dir, 'hello.txt'), 'utf8'), 'local changed\n')
+  assert.ok(readFileSync(path.join(dir, '.gitignore'), 'utf8').includes('/hello.txt'))
+  const status = await callOk('status', { rootPath: dir })
+  assert.ok(status.files.some((file) => file.path === '.gitignore'), '写规则后status缓存必须失效')
+  assert.ok(status.files.some((file) => file.path === 'hello.txt' && file.staged), '停止跟踪应显示待提交删除')
 })
 
 test('index/discard：已跟踪文件的未暂存改动退回索引，工作区回到提交里的内容', async () => {
@@ -2670,7 +2883,7 @@ test('remote/branches：远端读不到时只记 failures，本地分支照常�
   assert.equal(missing.code, 'bad-request')
 })
 
-test('roots/hide 与 roots/unhide：隐藏只改列表标记，仓库本身不动；项目本身不能隐藏', async () => {
+test('roots/hide 与 roots/unhide：可隐藏包含主仓库在内的任意仓库，不修改 Git', async () => {
   const dir = makeRepo(path.join(tempDir('dgp-hide-'), 'repo'))
   const nested = path.join(dir, 'nested')
   mkdirSync(nested, { recursive: true })
@@ -2698,9 +2911,13 @@ test('roots/hide 与 roots/unhide：隐藏只改列表标记，仓库本身不�
   const restored = await callOk('roots/unhide', { projectRoot: dir, path: nestedRoot.path })
   assert.equal(restored.roots.find((root) => root.kind === 'discovered').hidden, false, '取消隐藏后回到列表')
 
-  const denied = await callRoute('roots/hide', { projectRoot: dir, path: dir })
-  assert.equal(denied.ok, false, '项目本身不能隐藏')
-  assert.equal(denied.error.code, 'cannot-hide')
+  const primaryHidden = await callOk('roots/hide', { projectRoot: dir, path: dir })
+  assert.equal(primaryHidden.roots.find((root) => root.kind === 'primary').hidden, true)
+  assert.equal(existsSync(path.join(dir, '.git')), true)
+  const primaryAgain = await callOk('project/resolve', { cwd: dir })
+  assert.equal(primaryAgain.roots.find((root) => root.kind === 'primary').hidden, true)
+  const primaryRestored = await callOk('roots/unhide', { projectRoot: dir, path: dir })
+  assert.equal(primaryRestored.roots.find((root) => root.kind === 'primary').hidden, false)
 })
 
 test('commitDiffText：有暂存看暂存；没有则看工作区并带上未跟踪文件清单', async () => {

@@ -1,6 +1,6 @@
 /* eslint-disable */
 /* 由 build/build-client.mjs 从 src/ 生成，请勿手工编辑。 */
-/* 模块: 44 个 */
+/* 模块: 48 个 */
 window.__ModuleLoader__.load({
   id: "dsh-git-panel",
   factory: (require) => {
@@ -198,6 +198,7 @@ window.__ModuleLoader__.load({
       const useMemo = react.useMemo
       const useCallback = react.useCallback
       const useRef = react.useRef
+      const useId = react.useId
 
       /** apply(ctx) 时写入一次；api.js 用它取 connection 服务。 */
       let pluginContext = null
@@ -210,7 +211,7 @@ window.__ModuleLoader__.load({
         return pluginContext
       }
 
-      Object.assign(exports, { h, Fragment, Component, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, setPluginContext, getPluginContext });
+      Object.assign(exports, { h, Fragment, Component, useState, useEffect, useLayoutEffect, useMemo, useCallback, useRef, useId, setPluginContext, getPluginContext });
 
     });
     __define("./styles.js", (exports, module) => {
@@ -338,7 +339,8 @@ window.__ModuleLoader__.load({
       .dgp-iconbtn[data-busy="true"] svg { animation: dgp-spin 1s linear infinite; }
       .dgp-iconbtn:focus-visible, .dgp-btn:focus-visible,
       .dgp-seg-btn:focus-visible, .dgp-input:focus-visible,
-      .dgp-row:focus-visible, .dgp-group-head:focus-visible {
+      .dgp-row:focus-visible, .dgp-group-head:focus-visible,
+      .dgp-repolist-toggle:focus-visible, .dgp-menu-item:focus-visible {
         outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
         outline-offset: -1px;
       }
@@ -428,14 +430,35 @@ window.__ModuleLoader__.load({
 
       /* 「储存库」区域 */
       .dgp-repolist { display: flex; flex: none; flex-direction: column; padding-bottom: 2px; }
-      .dgp-repolist-head { display: flex; align-items: center; gap: 2px; padding: 4px 6px 4px 2px; }
+      .dgp-repolist-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        margin-inline: 6px;
+        padding-block: 4px;
+        border-bottom: 1px solid var(--dsw-alias-border-l2);
+      }
+      .dgp-repolist-actions { display: flex; flex: none; align-items: center; gap: 4px; margin-inline-start: auto; }
+      .dgp-repolist-actions > .dgp-iconbtn {
+        inline-size: auto;
+        block-size: auto;
+        min-inline-size: 24px;
+        min-block-size: 24px;
+        font: inherit;
+        font-size: 11px;
+      }
+      .dgp-repolist-actions > .dgp-repolist-filter { gap: 4px; padding-inline: 6px; }
+      .dgp-repolist-filter[aria-pressed="true"] { color: var(--dsw-alias-state-business-primary); }
+      .dgp-repolist-filter[aria-pressed="true"] .dgp-ico { stroke-width: 2.5; }
+      .dgp-repolist-note { margin: 4px 6px; padding: 4px; color: var(--dsw-alias-label-secondary); font-size: 12px; overflow-wrap: anywhere; }
       .dgp-repolist-toggle {
         display: flex;
         flex: 1 1 auto;
         align-items: center;
         gap: 4px;
         min-width: 0;
-        height: 22px;
+        min-block-size: 24px;
         padding: 0 4px;
         border: 0;
         border-radius: var(--dsw-radius-xs);
@@ -450,18 +473,12 @@ window.__ModuleLoader__.load({
       }
       .dgp-repolist-toggle:hover { background: var(--dsw-alias-interactive-bg-hover); }
       .dgp-repolist-title { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-      .dgp-repolist-rows { padding-bottom: 4px; }
+      .dgp-repolist-rows { padding-block: 4px; }
       .dgp-repo-row { min-height: 26px; padding-top: 3px; padding-bottom: 3px; }
       .dgp-repo-row > .dgp-ico { color: var(--dsw-alias-label-tertiary); }
-      /* 「显示已隐藏」开关：图标 + 数字，跟标题行的计数同一档字号 */
-      .dgp-repolist-hidden-count {
-        font-family: var(--ds-font-family-code);
-        font-size: 10px;
-        line-height: 1;
-        color: var(--dsw-alias-label-tertiary);
-      }
+      .dgp-repo-hidden-label { flex: none; font-size: 10px; color: var(--dsw-alias-label-secondary); }
       /* 已隐藏的行：弱化，明确「它现在不在列表里」 */
-      .dgp-repo-row[data-hidden="true"] .dgp-name { color: var(--dsw-alias-label-tertiary); }
+      .dgp-repo-row[data-hidden="true"] .dgp-name { color: var(--dsw-alias-label-secondary); }
       /* 当前分支：贴在仓库行最右侧的按钮。只有点它才打开分支菜单，点仓库名只选中仓库。 */
       .dgp-repo-branch {
         flex: 0 1 auto;
@@ -665,7 +682,6 @@ window.__ModuleLoader__.load({
         max-width: 48%;
         margin: 0 4px 0 auto;
       }
-      .dgp-repo-wrap[data-hidden="true"] { opacity: .6; }
       .dgp-row-wrap {
         display: flex;
         align-items: center;
@@ -974,6 +990,7 @@ window.__ModuleLoader__.load({
       .dgp-settings-head { display: flex; align-items: center; gap: 8px; }
       .dgp-settings-title { margin: 0; font-size: 13px; font-weight: 600; }
       .dgp-settings-field { display: flex; flex-direction: column; gap: 6px; }
+      .dgp-input.dgp-ignore-paths { height: auto; min-height: 4.5rem; padding: 6px 8px; resize: vertical; }
       .dgp-settings-label { font-size: 12px; color: var(--dsw-alias-label-secondary); }
       .dgp-settings-hint { margin: 0; font-size: 11px; color: var(--dsw-alias-label-tertiary); }
       .dgp-select {
@@ -1031,6 +1048,57 @@ window.__ModuleLoader__.load({
         overscroll-behavior: contain;
         scrollbar-gutter: stable;
       }
+
+      .dgp-media-body, .dgp-media-side {
+        display: flex;
+        flex: 1 1 auto;
+        flex-direction: column;
+        min-width: 0;
+        min-height: 0;
+      }
+      .dgp-media-tools, .dgp-media-caption {
+        display: flex;
+        flex: none;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 4px 8px;
+        padding: 4px 8px;
+        border-bottom: 1px solid var(--dsw-alias-border-primary);
+        color: var(--dsw-alias-label-primary);
+        font-size: 12px;
+      }
+      .dgp-media-tools [aria-pressed="true"] { background: var(--dsw-alias-bg-skeleton); }
+      .dgp-media-data { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); }
+      .dgp-media-caption a { text-decoration: none; }
+      .dgp-media-sides {
+        display: grid;
+        grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+        flex: 1 1 auto;
+        min-width: 0;
+        min-height: 0;
+      }
+      .dgp-media-container { container-type: inline-size; }
+      .dgp-media-versions { display: flex; flex-wrap: wrap; gap: 2px; }
+      .dgp-media-tools[data-image-compare="true"] .dgp-media-versions { display: none; }
+      .dgp-media-sides[data-compare="true"] { grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
+      .dgp-media-sides[data-compare="true"] > .dgp-media-side + .dgp-media-side { border-left: 1px solid var(--dsw-alias-border-primary); }
+      @container (max-width: 480px) {
+        .dgp-media-tools[data-image-compare="true"] .dgp-media-versions { display: flex; }
+        .dgp-media-sides[data-compare="true"] { grid-template-columns: minmax(0, 1fr); }
+        .dgp-media-sides[data-compare="true"] > .dgp-media-side + .dgp-media-side { border-left: 0; }
+        .dgp-media-sides[data-compare="true"][data-active="after"] > :first-child,
+        .dgp-media-sides[data-compare="true"][data-active="before"] > :last-child { display: none; }
+      }
+      .dgp-media-image-wrap { position: relative; display: grid; flex: 1; min-height: 0; padding: 10px; place-items: center; overflow: auto; }
+      .dgp-media-image-wrap > img:not([hidden]) { display: block; }
+      .dgp-media-image-wrap[data-original="false"] > img:not([hidden]) { position: absolute; inset: 10px; width: calc(100% - 20px); height: calc(100% - 20px); object-fit: scale-down; }
+      .dgp-media-image-wrap[data-original="true"] { display: block; }
+      .dgp-pdf-scroll { display: grid; grid-template-columns: minmax(0, 1fr); flex: 1; min-height: 0; padding: 8px; overflow: auto; scrollbar-gutter: stable; overscroll-behavior: contain; background: var(--dsw-alias-bg-skeleton); }
+      .dgp-pdf-area { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+      .dgp-pdf-area > canvas:not([hidden]) { display: block; flex: none; margin-inline: auto; }
+      .dgp-pdf-page { font-variant-numeric: tabular-nums; text-align: center; }
+      .dgp-pdf-zoom { margin-left: auto; border: 1px solid var(--dsw-alias-border-primary); border-radius: var(--dsw-radius-xs); color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-module-platform); font: inherit; }
+      .dgp-pdf-scroll:focus-visible, .dgp-pdf-zoom:focus-visible, .dgp-media-image-wrap:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
 
       /* ===================== 6. diff ===================== */
       .dgp-diff {
@@ -1220,6 +1288,8 @@ window.__ModuleLoader__.load({
 
       /* ===================== 9. 菜单 ===================== */
       .dgp-menu-scrim { position: fixed; inset: 0; z-index: 2147483000; }
+      .dgp-menu-scrim[data-context="true"] { pointer-events: none; }
+      .dgp-menu-scrim[data-context="true"] > .dgp-menu { pointer-events: auto; }
       .dgp-menu {
         position: fixed;
         z-index: 2147483001;
@@ -1267,6 +1337,7 @@ window.__ModuleLoader__.load({
       @media (pointer: coarse) {
         .dgp-row, .dgp-group-head { min-height: 40px; }
         .dgp-iconbtn { width: 32px; height: 32px; }
+        .dgp-repolist-actions > .dgp-iconbtn, .dgp-repolist-toggle { min-block-size: 36px; min-inline-size: 32px; }
         .dgp-divider::after { inset: 0 -10px; }
         /* 触屏没有悬停，行尾与分组头的按钮必须一直在 */
         .dgp-row-action, .dgp-group-action { opacity: 1; }
@@ -1720,22 +1791,21 @@ window.__ModuleLoader__.load({
       .dgp-pull-file-error { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px; }
       .dgp-pull-file-error > .dgp-detail-failure { flex: 1 1 100%; }
       .dgp-detail-notice { margin: 0; color: var(--dsw-alias-state-success-primary); font-size: 11px; }
-      /* 「还没推到远端」的提示：变更页签常驻一条 + 创建 PR 表单里阻断用同一条（PushHint）。
-         面板自己不做 push，所以必须把命令摆出来；命令用 user-select: all —— 点一下就能整条复制。 */
+      /* 日常同步只保留状态与一个动作；远端已删除时单独显示收尾说明。 */
       .dgp-push-hint {
         display: flex;
         flex-direction: column;
         gap: 4px;
         margin: 0 8px 6px;
         padding: 8px 10px;
-        border-left: 2px solid var(--dsw-alias-state-warn-label);
+        border: 1px solid var(--dsw-alias-border-l1);
         border-radius: var(--dsw-radius-xs);
         background: var(--dsw-alias-bg-module-platform);
       }
       .dgp-push-hint-title { margin: 0; font-size: 11px; font-weight: 600; color: var(--dsw-alias-label-primary); }
       .dgp-push-hint-why { margin: 0; font-size: 11px; line-height: 1.6; color: var(--dsw-alias-label-secondary); }
       .dgp-push-hint-after { margin: 0; font-size: 11px; line-height: 1.6; color: var(--dsw-alias-label-tertiary); }
-      /* 命令与「推送到远端」按钮同排：按钮是主路径，命令是失败时能照抄排查的退路 */
+      /* 同步与收尾共用原生按钮的焦点、禁用和按下反馈。 */
       .dgp-push-hint-action { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
       .dgp-push-hint-error {
         margin: 0;
@@ -1744,19 +1814,7 @@ window.__ModuleLoader__.load({
         color: var(--dsw-alias-state-error-primary);
         white-space: pre-line;
       }
-      .dgp-command {
-        align-self: flex-start;
-        max-width: 100%;
-        padding: 0 6px;
-        font-family: var(--ds-font-family-code);
-        font-size: 11px;
-        line-height: 1.8;
-        color: var(--dsw-alias-label-primary);
-        background: var(--dsw-alias-bg-module-platform);
-        border: 1px solid var(--dsw-alias-border-l1);
-        border-radius: var(--dsw-radius-xs);
-        user-select: all;
-      }
+      .dgp-push-hint-error:empty { display: none; }
       /* 远端仓库详情（右侧） */
       .dgp-detail { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px; overflow: auto; }
       .dgp-detail-top { display: flex; align-items: flex-start; gap: 10px; }
@@ -1780,6 +1838,11 @@ window.__ModuleLoader__.load({
       .dgp-pull-error > .dgp-detail-failure { flex: 1 1 100%; line-height: 1.6; }
       .dgp-detail-section { display: flex; flex-direction: column; gap: 4px; }
       .dgp-detail-head { display: flex; align-items: center; gap: 8px; }
+      .dgp-detail-tabs { display: flex; align-items: center; gap: 8px; }
+      .dgp-detail-tabs [role="tab"] { position: relative; border: 0; background: transparent; color: var(--dsw-alias-label-secondary); cursor: pointer; padding: 4px 2px; }
+      .dgp-detail-tabs [role="tab"][aria-selected="true"] { color: var(--dsw-alias-label-primary); }
+      .dgp-detail-tabs [role="tab"][aria-selected="true"]::after { content: ""; position: absolute; inset: auto 0 0; border-block-end: 2px solid var(--dsw-alias-label-primary); }
+      .dgp-detail-tabs [role="tab"]:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: 2px; }
       .dgp-detail-title { font-size: 12px; font-weight: 600; color: var(--dsw-alias-label-primary); }
       .dgp-detail-count { flex: 1 1 auto; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
       .dgp-detail-empty { margin: 0; color: var(--dsw-alias-label-tertiary); font-size: 11px; }
@@ -2101,6 +2164,8 @@ window.__ModuleLoader__.load({
 
         'mode.changes': '变更',
         'mode.files': '文件',
+        'file.reveal': '在资源管理器中显示',
+        'file.openDirectory': '在资源管理器中打开',
         'mode.remote': '远端',
         'mode.changesHint': '查看工作区改动',
         'mode.filesHint': '浏览项目文件',
@@ -2122,6 +2187,15 @@ window.__ModuleLoader__.load({
         'toolbar.split': '并排视图',
         'toolbar.context': '上下文行数',
         'toolbar.ignoreWhitespace': '忽略空白差异',
+        'ignore.menu': '添加到 Git 忽略',
+        'ignore.title': '忽略「{path}」',
+        'ignore.trackedHint': '这个文件已被 Git 跟踪，仅写入 .gitignore 不会停止同步。是否同时停止跟踪？本地文件会保留。',
+        'ignore.keepHistoryHint': '停止跟踪会暂存一条删除记录；提交并推送后才会从远端当前版本移除，历史提交中的文件仍然保留。不会自动提交或推送。',
+        'ignore.onlyRule': '仅添加忽略规则',
+        'ignore.stopTracking': '忽略并停止跟踪（保留本地）',
+        'ignore.done': '已添加到 .gitignore，本地文件保留。请按需提交忽略规则。',
+        'ignore.doneTracked': '已添加忽略规则，但文件仍被跟踪，后续修改仍会出现在变更中。',
+        'ignore.doneStopped': '已添加忽略规则并停止跟踪，本地文件保留。提交并推送后远端当前版本才会移除该文件；历史版本不变。',
         'toolbar.more': '更多',
         'toolbar.addRoot': '添加本机目录…',
         'toolbar.removeRoot': '从列表移除「{name}」',
@@ -2132,12 +2206,20 @@ window.__ModuleLoader__.load({
         'filter.clear': '清除筛选',
         'filter.loadedOnly': '只搜索已展开的目录',
 
-        'roots.hiddenShow': '显示已隐藏的仓库（{count}）',
+        'roots.showAll': '显示全部',
+        'roots.showVisible': '仅显示未隐藏',
+        'roots.filterHint': '{mode} · {count} 个已隐藏',
+        'roots.hiddenTag': '已隐藏',
+        'roots.allHidden': '所有仓库均已隐藏。点击「显示全部」可查看并恢复。',
+        'roots.noVisible': '没有未隐藏的仓库',
+        'roots.actions': '仓库操作：{name}',
+        'roots.actionFailed': '仓库操作失败：{message}',
         'roots.statsTitle': '{files} 个文件 · +{adds} −{dels}',
         'roots.statsTitleBinary': '{files} 个文件（含 {binary} 个二进制）· +{adds} −{dels}',
-        'roots.hiddenCollapse': '收起已隐藏的仓库',
-        'roots.hide': '隐藏「{name}」（只从储存库移除，不影响仓库本身）',
-        'roots.unhide': '取消隐藏「{name}」',
+        'roots.openFilesHint': '{path} · 双击在「文件」中浏览 · 右键或 Shift+F10 打开仓库菜单',
+        'roots.hide': '隐藏此仓库',
+        'roots.hideHint': '仅从储存库列表隐藏，不修改仓库',
+        'roots.unhide': '取消隐藏',
 
         'root.noBranch': '未命名分支',
         'root.addPlaceholder': '输入本机目录的绝对路径，例如 D:\\code\\my-repo',
@@ -2350,6 +2432,12 @@ window.__ModuleLoader__.load({
         'detail.updated': '更新 {time}',
         'detail.issues': 'Issues',
         'detail.pulls': 'Pull Requests',
+        'detail.unmerged': '未合并',
+        'detail.merged': '已合并',
+        'detail.noMergedPulls': '没有已合并的 PR',
+        'detail.loadingMerged': '正在读取已合并的 PR…',
+        'detail.mergedCount': '当前显示 {count} 个已合并',
+        'detail.mergedLimited': '仅显示本次读取到的已合并 PR；完整历史请打开仓库网页查看。',
         'detail.countOf': '{count} 个未关闭',
         'detail.countUnknown': '数量未知',
         'detail.openOnWeb': '打开',
@@ -2370,6 +2458,12 @@ window.__ModuleLoader__.load({
         'remote.loading': '正在读取仓库…',
         'remote.failed': '读取失败：{message}',
         'remote.failedTitle': '读取失败',
+        'remote.failedAccount': '请求使用的账号：{account}',
+        'remote.forbiddenHint': 'HTTP 403：平台拒绝访问。请检查仓库权限、组织 SSO 授权或 API 限流；这不表示令牌已过期。',
+        'remote.notFoundHint': 'HTTP 404：仓库或 PR 可能不存在、已改名或删除，也可能是私有资源对当前账号不可见。请检查地址和访问权限。',
+        'remote.authFailedTitle': '账号认证失败（HTTP 401）',
+        'remote.authFailedHint': '平台未接受该账号的令牌，可能是令牌无效、已撤销、已过期或复制不完整。请更新此账号的令牌，验证成功后会返回并重新查询。',
+        'remote.reauthenticate': '更新此账号令牌',
         'remote.empty': '这个账号下没有仓库',
         'remote.loadMore': '加载更多',
         'remote.private': '私有',
@@ -2397,6 +2491,7 @@ window.__ModuleLoader__.load({
         'row.stage': '暂存',
         'row.unstage': '取消暂存',
         'row.discard': '退回这个文件的改动',
+        'row.openInFilesHint': '{path} · 双击或按 Shift+Enter 在「文件」中定位',
         'row.discardUntracked': '删除这个未跟踪文件（退回）',
         'discard.confirmRevert': '退回「{path}」的全部改动？工作区会回到暂存区，这个操作不可恢复。',
         'discard.confirmUntracked': '「{path}」是未跟踪文件，退回会删除它。这个操作不可恢复。',
@@ -2427,14 +2522,13 @@ window.__ModuleLoader__.load({
         'pr.head': '源分支',
         'pr.base': '目标分支',
         'pr.baseHint': '记住上次选择，下次默认用它',
-        'sync.neverTitle': '这条分支还只在你电脑上',
-        'sync.aheadTitle': '本地还有 {count} 个提交没推到远端',
-        'sync.pushWhy': '远端没有它的最新提交：别人看不到你的改动，也没法在平台上开 PR。',
-        'sync.pushRun': '推送到远端',
-        'sync.pushing': '正在推送…',
-        'sync.pushed': '已推送 {branch}',
-        'sync.pushCommand': 'git push -u origin {branch}',
-        'sync.pushAfter': '推完这里会自动消失；以后有了新提交，再点一次推送就行。',
+        'sync.neverTitle': '这条分支尚未同步到远端',
+        'sync.pending': '待同步：{local} 个本地提交 / {remote} 个远端提交',
+        'sync.run': '同步',
+        'sync.running': '正在同步…',
+        'sync.done': '已同步 {branch}',
+        'sync.conflict': '解决冲突后提交，再同步',
+        'sync.dirty': '请先提交工作区改动，再同步',
         'sync.deletedTitle': '远端分支已被删除（本地还留着 {branch}）',
         'sync.deletedWhy': 'origin 上已经没有这条分支了，通常是 PR 合并后自动删掉的。不要在这里继续推送 —— 那会把已合并的分支重新建出来。',
         'sync.cleanupRun': '收尾：切到默认分支并删除本地分支',
@@ -2442,7 +2536,7 @@ window.__ModuleLoader__.load({
         'sync.cleaned': '已收尾：切到 {base}，并删除本地分支 {branch}',
         'sync.deletedAfter': '收尾会先取远程更新、切回默认分支，再删掉这条本地分支；如果它还有没合并的提交，会拒绝删除并告诉你。',
         'sync.deletedNext': '要接着改：从最新默认分支新建一个分支，别在这条已合并的分支上提交。',
-        'sync.prBlockedPush': '分支还没和远端同步：先在左侧推送，再创建 PR',
+        'sync.prBlockedPush': '分支还没和远端同步：先在左侧同步，再创建 PR',
         'sync.prBlockedDeleted': '远端分支已被删除：先在左侧「收尾」，再从默认分支新建分支',
         'pr.subject': '标题与描述',
         'pr.generate': '生成标题与描述',
@@ -2457,6 +2551,8 @@ window.__ModuleLoader__.load({
         'pr.openCreated': '打开 PR',
         'pr.createdTitle': 'PR #{number} 已创建',
         'commit.submit': '提交',
+        'commit.completeMerge': '提交完成合并',
+        'commit.hintMerge': '解决冲突并暂存后，填写说明并提交完成合并',
         'commit.submitting': '正在提交…',
         'commit.generate': '生成提交说明',
         'commit.regenerate': '重新生成提交说明',
@@ -2504,6 +2600,13 @@ window.__ModuleLoader__.load({
         'accounts.copied': '已复制到剪贴板',
         'accounts.copyFailed': '无法访问剪贴板，令牌已展开，可手动选中复制',
         'accounts.tokenReplaceHint': '留空表示不改；要换令牌就粘贴新的（会先验证）',
+        'accounts.reauthenticateAs': '重新授权：{name}',
+        'accounts.reauthenticateHint': '为 {provider} 账号生成新的访问令牌并粘贴到此处。验证成功后替换旧令牌；验证失败不会更改已保存的凭据。',
+        'accounts.reauthenticateTokenLabel': '新的 GitHub 访问令牌',
+        'accounts.reauthenticateTokenPlaceholder': '粘贴新的 GitHub 访问令牌',
+        'accounts.reauthenticateSubmit': '验证并更新令牌',
+        'accounts.reauthenticateOpenProvider': '在 GitHub 打开令牌页面',
+        'accounts.reauthenticateLoading': '正在加载此账号的令牌更新表单…',
         'accounts.tokenMismatch': '令牌与账号不符',
         'accounts.updated': '已保存',
         'accounts.remove': '移除账号 {name}',
@@ -2516,10 +2619,16 @@ window.__ModuleLoader__.load({
         'settings.untrackedLabel': '未跟踪文件的分组',
         'settings.untrackedMerge': '并进「未暂存」（与 VS Code 一致）',
         'settings.untrackedSeparate': '单列「未跟踪」组',
-        'settings.postPushLabel': '提交后自动推送',
+        'settings.postPushLabel': '提交后自动同步',
         'settings.postPushOn': '开（默认）',
         'settings.postPushOff': '关',
-        'settings.postPushHint': '提交成功就把当前分支推到 origin。推送失败不会影响这次提交，原因显示在变更页签的提示条里。',
+        'settings.postPushHint': '提交成功后获取 origin 更新、合并同名分支并推送。同步失败不会撤销提交；解决提示中的问题后，再点同步。',
+        'settings.ignoreLabel': '当前工作区 · 仓库扫描忽略路径',
+        'settings.ignoreHint': '每行一个目录，可填工作区相对路径（如 worktree-draft）或绝对路径。忽略该目录及其下级目录，仅影响自动发现。清空后保存即可恢复。',
+        'settings.ignoreSave': '保存忽略路径',
+        'settings.ignoreSaving': '正在保存…',
+        'settings.ignoreSaved': '忽略路径已保存，仓库列表已更新。',
+        'settings.ignoreUnavailable': '工作区解析成功后可以配置忽略路径。',
         'settings.viewLabel': '变更文件的显示方式',
         'settings.viewList': '列表：一行一个文件，文件名在前、路径在后',
         'settings.viewTree': '树形：按文件夹展开/折叠',
@@ -2546,7 +2655,7 @@ window.__ModuleLoader__.load({
         'status.loading': '正在读取…',
         'status.loadingDiff': '正在生成差异…',
         'status.notRepo': '当前目录不是 Git 仓库',
-        'status.notRepoHint': '可以点右上角「添加外部仓库」，或切换到其它根。',
+        'status.notRepoHint': '自动发现只检查工作区根目录和一级子目录。可以在设置里检查忽略路径。',
         'status.noSession': '当前没有可用的会话',
         'status.noCwd': '这个会话还没有工作目录',
         'status.noRoots': '没有找到 Git 仓库',
@@ -2566,12 +2675,34 @@ window.__ModuleLoader__.load({
         'viewer.renameOnly': '只有重命名，内容没有变化',
         'viewer.oldPath': '由 {path} 重命名而来',
         'viewer.newFile': '新增文件',
+        'viewer.newEmptyFile': '新增空文件',
         'viewer.deletedFile': '已删除文件',
         'viewer.lines': '{count} 行',
         'viewer.adds': '+{count}',
         'viewer.dels': '−{count}',
         'viewer.truncated': '内容过长，已省略部分行',
         'viewer.noChanges': '这个文件在此侧没有内容差异',
+        'media.loading': '正在加载预览…',
+        'media.head': '提交版本（HEAD）',
+        'media.index': '暂存版本',
+        'media.working': '工作区版本',
+        'media.originalSize': '原尺寸',
+        'media.download': '下载',
+        'media.absent': '此版本没有该文件',
+        'media.oversized': '文件超过预览限制（每个版本最多 4 MiB）',
+        'media.unsupported': '此版本不是支持预览的文件格式',
+        'media.failed': '无法读取或显示此版本',
+        'media.versions': '文件版本',
+        'media.absentVersion': '{version}中没有该文件',
+        'media.decodeFailed': '无法解码此图片，可下载原文件',
+        'media.pdfFailed': '无法渲染此 PDF，可下载原文件',
+        'media.pdfPassword': '此 PDF 受密码保护，请下载后打开',
+        'media.pdfPage': '第 {page} / {count} 页',
+        'media.pdfPrevious': '上一页',
+        'media.pdfNext': '下一页',
+        'media.pdfZoom': '缩放',
+        'media.pdfFit': '适合宽度',
+        'media.pdfAccessibilityNote': 'PDF 页面当前以画布显示，无法在面板中选择或搜索文本；可下载以访问文本。',
         'viewer.expandAll': '展开全部',
         'action.retry': '重试',
         'action.cancel': '取消',
@@ -2624,6 +2755,8 @@ window.__ModuleLoader__.load({
 
         'mode.changes': 'Changes',
         'mode.files': 'Files',
+        'file.reveal': 'Show in file manager',
+        'file.openDirectory': 'Open in file manager',
         'mode.remote': 'Remote',
         'mode.changesHint': 'Review working tree changes',
         'mode.filesHint': 'Browse project files',
@@ -2645,6 +2778,15 @@ window.__ModuleLoader__.load({
         'toolbar.split': 'Split view',
         'toolbar.context': 'Context lines',
         'toolbar.ignoreWhitespace': 'Ignore whitespace',
+        'ignore.menu': 'Add to Git ignore',
+        'ignore.title': 'Ignore "{path}"',
+        'ignore.trackedHint': 'Git already tracks this file. Adding .gitignore alone will not stop syncing it. Stop tracking as well? The local file will be kept.',
+        'ignore.keepHistoryHint': 'Stopping tracking stages a deletion. Commit and push to remove the file from the current remote version; past commits still contain it. Nothing is committed or pushed automatically.',
+        'ignore.onlyRule': 'Add ignore rule only',
+        'ignore.stopTracking': 'Ignore and stop tracking (keep local file)',
+        'ignore.done': 'Added to .gitignore; the local file is kept. Commit the ignore rule when ready.',
+        'ignore.doneTracked': 'Ignore rule added, but the file is still tracked and its changes will remain visible.',
+        'ignore.doneStopped': 'Ignore rule added and tracking stopped. Local file kept. Commit and push to remove it from the current remote version; history is unchanged.',
         'toolbar.more': 'More',
         'toolbar.addRoot': 'Add a local folder…',
         'toolbar.removeRoot': 'Remove "{name}" from list',
@@ -2655,12 +2797,20 @@ window.__ModuleLoader__.load({
         'filter.clear': 'Clear filter',
         'filter.loadedOnly': 'Only loaded folders are searched',
 
-        'roots.hiddenShow': 'Show hidden repositories ({count})',
+        'roots.showAll': 'Show all',
+        'roots.showVisible': 'Show only non-hidden repositories',
+        'roots.filterHint': '{mode} · {count} hidden',
+        'roots.hiddenTag': 'Hidden',
+        'roots.allHidden': 'All repositories are hidden. Use Show all to view and restore them.',
+        'roots.noVisible': 'No unhidden repositories',
+        'roots.actions': 'Repository actions: {name}',
+        'roots.actionFailed': 'Repository action failed: {message}',
         'roots.statsTitle': '{files} files · +{adds} −{dels}',
         'roots.statsTitleBinary': '{files} files ({binary} binary) · +{adds} −{dels}',
-        'roots.hiddenCollapse': 'Collapse hidden repositories',
-        'roots.hide': 'Hide "{name}" (only from the repository list)',
-        'roots.unhide': 'Unhide "{name}"',
+        'roots.openFilesHint': '{path} · Double-click to browse in Files · Right-click or Shift+F10 for repository actions',
+        'roots.hide': 'Hide this repository',
+        'roots.hideHint': 'Hide only from the list; the repository is not modified',
+        'roots.unhide': 'Unhide repository',
 
         'root.noBranch': 'no branch',
         'root.addPlaceholder': 'Absolute path of a folder, e.g. D:\\code\\my-repo',
@@ -2873,6 +3023,12 @@ window.__ModuleLoader__.load({
         'detail.updated': 'updated {time}',
         'detail.issues': 'Issues',
         'detail.pulls': 'Pull Requests',
+        'detail.unmerged': 'Unmerged',
+        'detail.merged': 'Merged',
+        'detail.noMergedPulls': 'No merged pull requests',
+        'detail.loadingMerged': 'Loading merged pull requests…',
+        'detail.mergedCount': 'Showing {count} merged',
+        'detail.mergedLimited': 'Showing merged PRs found in this read; open the repository website for the full history.',
         'detail.countOf': '{count} open',
         'detail.countUnknown': 'count unknown',
         'detail.openOnWeb': 'Open',
@@ -2893,6 +3049,12 @@ window.__ModuleLoader__.load({
         'remote.loading': 'Loading repositories…',
         'remote.failed': 'Could not load: {message}',
         'remote.failedTitle': 'Could not load',
+        'remote.failedAccount': 'Account used for this request: {account}',
+        'remote.forbiddenHint': 'HTTP 403: Access was denied. Check repository permissions, organization SSO authorization, or API rate limits. This does not mean the token has expired.',
+        'remote.notFoundHint': 'HTTP 404: The repository or PR may be missing, renamed, deleted, or private and inaccessible to this account. Check the address and access permissions.',
+        'remote.authFailedTitle': 'Account authentication failed (HTTP 401)',
+        'remote.authFailedHint': 'The platform rejected this account’s token. It may be invalid, revoked, expired, or incomplete. Update this account’s token; after validation, we will return and refresh the original query.',
+        'remote.reauthenticate': 'Update this account’s token',
         'remote.empty': 'No repositories on this account',
         'remote.loadMore': 'Load more',
         'remote.private': 'Private',
@@ -2920,6 +3082,7 @@ window.__ModuleLoader__.load({
         'row.stage': 'Stage',
         'row.unstage': 'Unstage',
         'row.discard': 'Discard changes in this file',
+        'row.openInFilesHint': '{path} · Double-click or press Shift+Enter to reveal in Files',
         'row.discardUntracked': 'Delete this untracked file (discard)',
         'discard.confirmRevert': 'Discard all changes in "{path}"? The working tree goes back to the index; this cannot be undone.',
         'discard.confirmUntracked': '"{path}" is untracked; discarding deletes the file. This cannot be undone.',
@@ -2950,14 +3113,13 @@ window.__ModuleLoader__.load({
         'pr.head': 'From branch',
         'pr.base': 'Into branch',
         'pr.baseHint': 'Remembers your last choice',
-        'sync.neverTitle': 'This branch is not on the remote yet',
-        'sync.aheadTitle': '{count} local commits are not on the remote yet',
-        'sync.pushWhy': 'The remote does not have its latest commit: nobody else can see your work, and no pull request can be opened.',
-        'sync.pushRun': 'Push to remote',
-        'sync.pushing': 'Pushing…',
-        'sync.pushed': 'Pushed {branch}',
-        'sync.pushCommand': 'git push -u origin {branch}',
-        'sync.pushAfter': 'This hint disappears once pushed; after more commits just click push again.',
+        'sync.neverTitle': 'This branch has not been synced to the remote',
+        'sync.pending': 'To sync: {local} local / {remote} remote commits',
+        'sync.run': 'Sync',
+        'sync.running': 'Syncing…',
+        'sync.done': 'Synced {branch}',
+        'sync.conflict': 'Resolve conflicts, commit, then sync again',
+        'sync.dirty': 'Commit your working changes before syncing',
         'sync.deletedTitle': 'The remote branch was deleted (local {branch} remains)',
         'sync.deletedWhy': 'origin no longer has this branch — usually deleted automatically after the pull request was merged. Do not push from here: that would recreate the merged branch.',
         'sync.cleanupRun': 'Clean up: switch to the default branch and delete the local branch',
@@ -2965,7 +3127,7 @@ window.__ModuleLoader__.load({
         'sync.cleaned': 'Cleaned up: switched to {base} and deleted local branch {branch}',
         'sync.deletedAfter': 'Cleanup fetches updates, switches back to the default branch, then deletes this local branch; if it still has unmerged commits, deletion is refused and you are told why.',
         'sync.deletedNext': 'To keep working, create a new branch from the latest default branch instead of committing on this merged one.',
-        'sync.prBlockedPush': 'Branch is not in sync with the remote yet: push from the left hint first',
+        'sync.prBlockedPush': 'Branch is not in sync with the remote yet: sync from the left hint first',
         'sync.prBlockedDeleted': 'The remote branch was deleted: clean up from the left hint, then create a branch from the default branch',
         'pr.subject': 'Title & description',
         'pr.generate': 'Generate title & description',
@@ -2980,6 +3142,8 @@ window.__ModuleLoader__.load({
         'pr.openCreated': 'Open PR',
         'pr.createdTitle': 'PR #{number} created',
         'commit.submit': 'Commit',
+        'commit.completeMerge': 'Commit to complete merge',
+        'commit.hintMerge': 'Resolve and stage conflicts, then enter a message and commit to complete the merge',
         'commit.submitting': 'Committing…',
         'commit.generate': 'Generate commit message',
         'commit.regenerate': 'Regenerate commit message',
@@ -3027,6 +3191,13 @@ window.__ModuleLoader__.load({
         'accounts.copied': 'Copied to clipboard',
         'accounts.copyFailed': 'Clipboard unavailable — the token is shown below, copy it manually',
         'accounts.tokenReplaceHint': 'Leave empty to keep the current token; paste a new one to replace it (it is verified first)',
+        'accounts.reauthenticateAs': 'Reauthorize: {name}',
+        'accounts.reauthenticateHint': 'Create a new access token for the {provider} account and paste it here. The old token is replaced only after validation succeeds; failed validation leaves saved credentials unchanged.',
+        'accounts.reauthenticateTokenLabel': 'New GitHub access token',
+        'accounts.reauthenticateTokenPlaceholder': 'Paste a new GitHub access token',
+        'accounts.reauthenticateSubmit': 'Verify and update token',
+        'accounts.reauthenticateOpenProvider': 'Open GitHub token page',
+        'accounts.reauthenticateLoading': 'Loading the token update form for this account…',
         'accounts.tokenMismatch': 'Token belongs to a different account',
         'accounts.updated': 'Saved',
         'accounts.remove': 'Remove account {name}',
@@ -3039,10 +3210,16 @@ window.__ModuleLoader__.load({
         'settings.untrackedLabel': 'Untracked files',
         'settings.untrackedMerge': 'Inside Changes (like VS Code)',
         'settings.untrackedSeparate': 'As their own group',
-        'settings.postPushLabel': 'Push automatically after commit',
+        'settings.postPushLabel': 'Sync automatically after commit',
         'settings.postPushOn': 'On (default)',
         'settings.postPushOff': 'Off',
-        'settings.postPushHint': 'Pushes the current branch to origin right after a successful commit. A failed push does not undo the commit; the reason shows in the hint on the Changes tab.',
+        'settings.ignoreLabel': 'Repository scan exclusions for this workspace',
+        'settings.ignoreHint': 'Enter one folder per line, using a workspace-relative path (such as worktree-draft) or an absolute path. Exclusions apply to automatic discovery and include subfolders. Clear the list and save to restore discovery.',
+        'settings.ignoreSave': 'Save exclusions',
+        'settings.ignoreSaving': 'Saving…',
+        'settings.ignoreSaved': 'Exclusions saved and repository list updated.',
+        'settings.ignoreUnavailable': 'Exclusions can be edited once the workspace has been resolved.',
+        'settings.postPushHint': 'Fetches origin, merges the same-name branch and pushes after a successful commit. A failed sync does not undo the commit; resolve the reported problem, then click Sync again.',
         'settings.viewLabel': 'Changes list layout',
         'settings.viewList': 'List: one file per row, name first then its folder',
         'settings.viewTree': 'Tree: files grouped by folder',
@@ -3069,7 +3246,7 @@ window.__ModuleLoader__.load({
         'status.loading': 'Loading…',
         'status.loadingDiff': 'Building diff…',
         'status.notRepo': 'Not a Git repository',
-        'status.notRepoHint': 'Use “Add external repository”, or switch to another root.',
+        'status.notRepoHint': 'Automatic discovery checks the workspace root and its direct subfolders. Check scan exclusions in settings.',
         'status.noSession': 'No active session',
         'status.noCwd': 'This session has no working directory yet',
         'status.noRoots': 'No Git repository found',
@@ -3089,12 +3266,34 @@ window.__ModuleLoader__.load({
         'viewer.renameOnly': 'Renamed only, content unchanged',
         'viewer.oldPath': 'Renamed from {path}',
         'viewer.newFile': 'New file',
+        'viewer.newEmptyFile': 'New empty file',
         'viewer.deletedFile': 'Deleted file',
         'viewer.lines': '{count} lines',
         'viewer.adds': '+{count}',
         'viewer.dels': '−{count}',
         'viewer.truncated': 'Content truncated',
         'viewer.noChanges': 'No content difference on this side',
+        'media.loading': 'Loading preview…',
+        'media.head': 'Committed version (HEAD)',
+        'media.index': 'Staged version',
+        'media.working': 'Working tree version',
+        'media.originalSize': 'Actual size',
+        'media.download': 'Download',
+        'media.absent': 'This version does not contain the file',
+        'media.oversized': 'File exceeds the preview limit (4 MiB per version)',
+        'media.unsupported': 'This version is not a supported preview format',
+        'media.failed': 'Could not read or display this version',
+        'media.versions': 'File versions',
+        'media.absentVersion': 'File absent in: {version}',
+        'media.decodeFailed': 'Could not decode this image. You can download the original.',
+        'media.pdfFailed': 'Could not render this PDF. You can download the original.',
+        'media.pdfPassword': 'This PDF is password-protected. Download it to open it.',
+        'media.pdfPage': 'Page {page} / {count}',
+        'media.pdfPrevious': 'Previous page',
+        'media.pdfNext': 'Next page',
+        'media.pdfZoom': 'Zoom',
+        'media.pdfFit': 'Fit width',
+        'media.pdfAccessibilityNote': 'This PDF page is rendered as a canvas. Download it to select or search its text.',
         'viewer.expandAll': 'Show all',
         'action.retry': 'Retry',
         'action.cancel': 'Cancel',
@@ -3326,6 +3525,7 @@ window.__ModuleLoader__.load({
        */
       const ICONS = {
         'chevron-right': ['m9 6 6 6-6 6'],
+        'chevron-left': ['m15 6-6 6 6 6'],
         'chevron-down': ['m6 9 6 6 6-6'],
         refresh: ['M20 12a8 8 0 1 1-2.34-5.66', 'M20 4v4h-4'],
         'git-branch': [
@@ -3527,6 +3727,7 @@ window.__ModuleLoader__.load({
       const { FileTree } = __m("./components/FileTree.js");
       const { DiffView } = __m("./components/DiffView.js");
       const { FileEditor } = __m("./components/FileEditor.js");
+      const { MediaPreview, mediaKind } = __m("./components/MediaPreview.js");
       const { EmptyState, LoadingState, InlineNote } = __m("./components/States.js");
       const { CommitBox } = __m("./components/CommitBox.js");
       const { CreatePullForm } = __m("./components/CreatePullForm.js");
@@ -3550,8 +3751,8 @@ window.__ModuleLoader__.load({
       const NOTE_TTL_MS = 8000
       const MIN_LEFT = 180
       const MIN_RIGHT = 280
-      /** 需要展示提示条的 sync 状态：该推送的两种 + 远端已被删除（要收尾）。 */
-      const SYNC_HINT_STATES = ['never-pushed', 'ahead', 'remote-deleted']
+      /** 需要展示提示条的 sync 状态：日常不同步 + 远端已被删除（要收尾）。 */
+      const SYNC_HINT_STATES = ['never-pushed', 'ahead', 'behind', 'diverged', 'remote-deleted']
 
       const NO_ROOTS = { projectRoot: null, roots: [], warnings: [] }
 
@@ -3618,7 +3819,7 @@ window.__ModuleLoader__.load({
         const [repositoriesOpen, setRepositoriesOpen] = usePref('repositoriesOpen')
         const [changesView, setChangesView] = usePref('changesView')
         const [untrackedMode, setUntrackedMode] = usePref('untrackedMode')
-        /** 提交成功后自动推送（默认开；对应 VS Code 的 git.postCommitCommand）。 */
+        /** 提交成功后自动同步（默认开；对应 VS Code 的 git.postCommitCommand）。 */
         const [postCommitPush, setPostCommitPush] = usePref('postCommitPush')
 
         /* ------------------------------ 远端账号 ------------------------------ */
@@ -3629,6 +3830,8 @@ window.__ModuleLoader__.load({
         const [remoteHasMore, setRemoteHasMore] = useState(false)
         const [remoteLoading, setRemoteLoading] = useState(false)
         const [remoteError, setRemoteError] = useState(null)
+        const [remoteErrorCode, setRemoteErrorCode] = useState(null)
+        const [remoteErrorDetails, setRemoteErrorDetails] = useState(null)
         const [remoteFilter, setRemoteFilter] = useState('')
         const [cloneState, setCloneState] = useState(null)
         const [cloneNow, setCloneNow] = useState(0)
@@ -3674,13 +3877,6 @@ window.__ModuleLoader__.load({
          * 换成一块没有任何内容的黑屏（`GitPanelSurface.js`）。
          */
         const activeRepo = activeRoot !== null && activeRoot.isGit === true ? activeRoot : null
-        /**
-         * 文件模式固定浏览项目根（roots[0]：项目仓库根，或项目根不是仓库时的浏览根）。
-         * 仓库切换只发生在变更模式的「储存库」列表里，文件模式不再有根选择器。
-         */
-        const browseRoot = roots[0] ?? null
-        const browseRootRef = useRef(browseRoot)
-        browseRootRef.current = browseRoot
         const activeRootRef = useRef(activeRoot)
         activeRootRef.current = activeRoot
         const projectRef = useRef(project)
@@ -3697,6 +3893,12 @@ window.__ModuleLoader__.load({
           // 带上账号 id：同名仓库在不同账号下不能共用一份详情
           load: (selection) => api.remoteDetail({ accountId: selection.accountId, fullName: selection.fullName })
             .then((value) => ({ ...value, accountId: selection.accountId })),
+          t
+        })
+        const mergedPullsResource = useSnapshotResource({
+          keyOf: (selection) => 'remote-merged-pulls:' + selection.accountId + ':' + selection.fullName,
+          load: (selection) => api.remoteMergedPulls({ accountId: selection.accountId, fullName: selection.fullName })
+            .then((value) => ({ ...value, accountId: selection.accountId, fullName: selection.fullName })),
           t
         })
         const remoteBranchesResource = useSnapshotResource({
@@ -3742,6 +3944,8 @@ window.__ModuleLoader__.load({
         const linkedPull = linkedPullResource.state
         const loadRemoteDetail = remoteDetailResource.reload
         const loadRemoteBranches = remoteBranchesResource.reload
+        const loadMergedPulls = mergedPullsResource.reload
+        const clearMergedPulls = mergedPullsResource.clear
         const loadPullDetail = pullDetailResource.reload
         const loadLinkedPull = linkedPullResource.reload
         const clearRemoteBranches = remoteBranchesResource.clear
@@ -3777,18 +3981,15 @@ window.__ModuleLoader__.load({
         const statsAbortRef = useRef(null)
 
         /* ----------------------------- 选中状态 ----------------------------- */
-        /**
-         * 两个页签各有一份选中项，互不迁移。
-         *
-         * 「变更」里的路径是仓库相对（活动仓库可能是项目里的子仓库），「文件」里的路径是
-         * 项目浏览根相对。共用一份状态时，切页签会把一个根下的相对路径套到另一个根上 ——
-         * 在单仓库项目里碰巧对，多仓库项目里打开的是另一个同名文件。
-         *
-         * changesSelection: { rootPath, path, entry, side }
-         * fileSelection:    { rootPath, path }
-         */
         const [changesSelection, setChangesSelection] = useState(null)
-        const [fileSelection, setFileSelection] = useState(null)
+        // 文件位置由浏览根和根内路径组成。path 为 null 时只显示目录。
+        const [fileLocation, setFileLocation] = useState(null)
+        const currentLocation = fileLocation !== null && roots.some((root) => (
+          root.path === fileLocation.rootPath || root.repoRoot === fileLocation.rootPath
+        )) ? fileLocation : null
+        const browsePath = currentLocation?.rootPath ?? roots[0]?.path ?? null
+        const filePath = currentLocation !== null ? currentLocation.path
+          : browsePath === null ? null : readSnapshot(fileSelectionKeyOf(browsePath))?.path ?? null
         const [filter, setFilter] = useState('')
         const filterRef = useRef(null)
 
@@ -3799,11 +4000,8 @@ window.__ModuleLoader__.load({
         const [diffNonce, setDiffNonce] = useState(0)
         const diffSeq = useLatestGuard()
 
-        const [fileData, setFileData] = useState(null)
-        const [fileLoading, setFileLoading] = useState(false)
-        const [fileError, setFileError] = useState(null)
+        const [fileRead, setFileRead] = useState(null)
         const [fileNonce, setFileNonce] = useState(0)
-        const fileSeq = useLatestGuard()
         /** 文件树的手动刷新序号：+1 时清空目录缓存并重读（否则外部新建的文件永远看不到）。 */
         const [treeNonce, setTreeNonce] = useState(0)
 
@@ -3858,10 +4056,11 @@ window.__ModuleLoader__.load({
          * 「推送 / 收尾」这类远端动作的状态：{ busy, error }。
          * error 直接显示在提示块里，不弹窗；推送与收尾共用这一份（同一时刻只会做一个）。
          */
-        const [remoteAction, setRemoteAction] = useState({ busy: false, error: null })
+        const [remoteAction, setRemoteAction] = useState({ busy: false, error: null, errorCode: null })
         const remoteActionRef = useRef(remoteAction)
-        remoteActionRef.current = remoteAction
         const [showSettings, setShowSettings] = useState(false)
+        const [reauthRequest, setReauthRequest] = useState(null)
+        const reauthAccountId = reauthRequest?.accountId ?? null
         /**
          * 创建 PR 表单（右侧面板）：
          * { loading, error, repo, head, bases, accounts, accountId, base, title, body,
@@ -3895,16 +4094,14 @@ window.__ModuleLoader__.load({
           try {
             const value = await api.resolveProject(typeof cwd === 'string' ? { cwd } : { sessionId }, { signal })
             if (signal !== undefined && signal.aborted) return
-            const next = { projectRoot: value.projectRoot, roots: value.roots, warnings: value.warnings }
+            const next = value
             writeSnapshot(projectKey, next)
             setProject(next)
             setActiveRootId((previous) => {
-              if (typeof previous === 'string' && next.roots.some((root) => root.id === previous)) return previous
-              // 变更模式看的是仓库：项目根只是「浏览根」时，默认选中第一个真正的仓库，
-              // 否则打开一个多仓库项目会先落到「不是 Git 仓库」的空态上。
-              const firstRepo = next.roots.find((root) => root.isGit === true)
-              if (firstRepo !== undefined) return firstRepo.id
-              return next.roots.length > 0 ? next.roots[0].id : null
+              if (typeof previous === 'string' && next.roots.some((root) => root.id === previous && !root.hidden)) return previous
+              // 变更模式优先选中未隐藏的 Git 仓库，而不是只有文件浏览能力的主目录。
+              return next.roots.find((root) => root.isGit && !root.hidden)?.id
+                ?? next.roots.find((root) => !root.hidden)?.id ?? null
             })
           } catch (error) {
             if (signal !== undefined && signal.aborted) return
@@ -4032,7 +4229,7 @@ window.__ModuleLoader__.load({
           setChangesSelection(reconcileSelection(cachedSelection ?? null, cachedStatus === undefined ? [] : cachedStatus.files))
           setDiff(null)
           // 换仓库 = 换了一份上下文：提交说明、创建 PR 表单、操作结果都不属于新仓库
-          setRemoteAction({ busy: false, error: null })
+          setRemoteAction({ ...remoteActionRef.current, error: null, errorCode: null })
           setCommitMessage('')
           setCommitNote(null)
           setPullForm(null)
@@ -4055,26 +4252,13 @@ window.__ModuleLoader__.load({
           writeSnapshot(selectionKeyOf(changesSelection.rootPath), changesSelection)
         }, [changesSelection])
 
+        // 草稿按浏览根分桶。切根时恢复该根的草稿，文件位置仍由本次导航决定。
         useEffect(() => {
-          if (fileSelection === null) return
-          writeSnapshot(fileSelectionKeyOf(fileSelection.rootPath), fileSelection)
-        }, [fileSelection])
-
-        /**
-         * 文件页签的根与草稿。
-         *
-         * 草稿按「浏览根 + 相对路径」存进模块级缓存：切右侧栏页签会卸载组件，
-         * 只放在组件 state 里的话，一次 unmount 就把没保存的改动丢光。
-         */
-        useEffect(() => {
-          const browsePath = browseRoot === null ? null : browseRoot.path
           draftsRootRef.current = browsePath
-          setDrafts(browsePath === null ? new Map() : readDrafts(browsePath))
-          setFileData(null)
-          setFileError(null)
+          setDrafts(readDrafts(browsePath))
+          saveSeq.begin()
           setSaveState({ busy: false, savedAt: 0, error: null, conflict: null })
-          if (browsePath !== null) setFileSelection(readSnapshot(fileSelectionKeyOf(browsePath)) ?? null)
-        }, [browseRoot === null ? null : browseRoot.path])
+        }, [browsePath, saveSeq])
 
         /* ---------------------------- 自适应 refresh ---------------------------- */
         useEffect(() => {
@@ -4132,8 +4316,12 @@ window.__ModuleLoader__.load({
         const diffRootPath = changesSelection === null ? '' : changesSelection.rootPath
         const diffPath = changesSelection === null ? '' : changesSelection.path
         const diffSide = changesSelection === null ? '' : changesSelection.side
+        const diffEntry = changesSelection?.entry
+        const oldStatus = diffSide === 'staged' ? diffEntry?.index : diffSide === 'unstaged' ? diffEntry?.worktree : null
+        const mediaOldPath = oldStatus === 'R' || oldStatus === 'C' ? diffEntry.oldPath : undefined
+        const previewChange = !diffEntry?.conflicted && (mediaKind(diffPath) !== null || mediaKind(mediaOldPath) !== null)
         useEffect(() => {
-          if (mode !== MODE.changes) return undefined
+          if (mode !== MODE.changes || previewChange) return undefined
           if (diffPath === '') {
             setDiff(null)
             setDiffLoading(false)
@@ -4166,7 +4354,7 @@ window.__ModuleLoader__.load({
               if (diffSeq.isLatest(token)) setDiffLoading(false)
             })
           return () => controller.abort()
-        }, [mode, diffRootPath, diffPath, diffSide, contextLines, ignoreWhitespace, diffSeq, diffNonce])
+        }, [mode, diffRootPath, diffPath, diffSide, previewChange, contextLines, ignoreWhitespace, diffSeq, diffNonce])
 
         /* ====================== 编辑器草稿 / 保存（文件模式） ====================== */
 
@@ -4230,22 +4418,27 @@ window.__ModuleLoader__.load({
          * `force === true` 只由「覆盖保存」按钮传入 —— 那是用户看过冲突提示后的显式决定。
          */
         const saveDraft = useCallback(async (force) => {
-          if (mode !== MODE.files || browseRoot === null || fileSelection === null) return
-          const path = fileSelection.path
+          if (mode !== MODE.files || filePath === null) return
+          const path = filePath
           const draft = draftsRef.current.get(path)
           if (draft === undefined) return
           if (force !== true && draft.text === draft.savedText) return
 
           const token = saveSeq.begin()
           setSaveState((previous) => ({ ...previous, busy: true, error: null }))
-          const body = { rootPath: browseRoot.path, path, text: draft.text, eol: draft.eol, bom: draft.bom }
+          const body = { rootPath: browsePath, path, text: draft.text, eol: draft.eol, bom: draft.bom }
           try {
             const result = force === true
               ? await api.writeFile({ ...body, force: true })
               : await api.writeFile({ ...body, expectedHash: draft.hash })
+            const stillBrowsing = draftsRootRef.current === browsePath
+            const current = (stillBrowsing ? draftsRef.current : readDrafts(browsePath)).get(path)
+            if (current !== undefined) {
+              const saved = { ...current, savedText: draft.text, hash: result.hash }
+              if (stillBrowsing) patchDraft(path, saved)
+              else writeDraft(browsePath, path, saved)
+            }
             if (!saveSeq.isLatest(token)) return
-            const current = draftsRef.current.get(path)
-            if (current !== undefined) patchDraft(path, { ...current, savedText: current.text, hash: result.hash })
             setSaveState({ busy: false, savedAt: Date.now(), error: null, conflict: null })
             // 保存后工作区变了：变更列表与储存库行的数字都要跟上
             refreshRepository()
@@ -4261,15 +4454,15 @@ window.__ModuleLoader__.load({
             }
             setSaveState({ busy: false, savedAt: 0, error: api.describeError(error, tRef.current), conflict: null })
           }
-        }, [mode, browseRoot, fileSelection, saveSeq, patchDraft, refreshRepository])
+        }, [mode, browsePath, filePath, saveSeq, patchDraft, refreshRepository])
 
         /** 冲突条的「重新加载」：丢掉本地改动，重新从磁盘读。 */
         const reloadDraft = useCallback(() => {
-          if (fileSelection === null) return
-          patchDraft(fileSelection.path, null)
+          if (filePath === null) return
+          patchDraft(filePath, null)
           setSaveState({ busy: false, savedAt: 0, error: null, conflict: null })
           setFileNonce((count) => count + 1)
-        }, [fileSelection, patchDraft])
+        }, [filePath, patchDraft])
 
         /* -------------------------- 检测更新 / 打开仓库 -------------------------- */
 
@@ -4338,46 +4531,42 @@ window.__ModuleLoader__.load({
         }, [drafts])
 
         /* ============================ 取文件内容 ============================ */
-        const filePath = fileSelection === null ? null : fileSelection.path
         useEffect(() => {
-          if (mode !== MODE.files) return undefined
-          if (filePath === null) {
-            setFileData(null)
-            setFileLoading(false)
-            setFileError(null)
-            return undefined
-          }
+          if (mode !== MODE.files || filePath === null || mediaKind(filePath) !== null) return undefined
           const controller = new AbortController()
-          const token = fileSeq.begin()
-          setFileLoading(true)
-          setFileError(null)
-          api.readFile({ rootPath: browseRoot.path, path: filePath }, { signal: controller.signal })
-            .then((value) => {
-              if (!fileSeq.isLatest(token)) return
-              setFileData(value)
-              adoptRead(filePath, value)
-            })
-            .catch((error) => {
-              if (!fileSeq.isLatest(token) || error.code === 'aborted') return
-              setFileError(api.describeError(error, tRef.current))
-            })
-            .finally(() => {
-              if (fileSeq.isLatest(token)) setFileLoading(false)
-            })
+          const { signal } = controller
+          setFileRead(null)
+          api.readFile({ rootPath: browsePath, path: filePath }, { signal }).then((record) => {
+            if (signal.aborted) return
+            adoptRead(filePath, record)
+            setFileRead({ rootPath: browsePath, path: filePath, record, error: null })
+          }, (error) => {
+            if (signal.aborted) return
+            setFileRead({ rootPath: browsePath, path: filePath, record: null, error: api.describeError(error, tRef.current) })
+          })
           return () => controller.abort()
-        }, [mode, filePath, browseRoot === null ? null : browseRoot.path, fileSeq, fileNonce])
+        }, [mode, browsePath, filePath, adoptRead, fileNonce])
 
         /* ============================== 交互 ============================== */
         const selectEntry = useCallback((entry, groupKey) => {
-          const side = groupKey === 'untracked'
+          // 未跟踪文件可能显示在「未暂存」组，但仍要按整篇新增读取。
+          const side = entry.untracked === true
             ? 'untracked'
             : (groupKey === 'staged' && entry.staged === true ? 'staged' : 'unstaged')
           setChangesSelection({ rootPath: activeRootRef.current.path, path: entry.path, entry, side })
         }, [])
 
-        const selectFile = useCallback((relPath) => {
-          setFileSelection({ rootPath: browseRootRef.current.path, path: relPath })
-        }, [])
+        function selectFile(rootPath, path) {
+          const location = { rootPath, path }
+          setFileLocation(location)
+          writeSnapshot(fileSelectionKeyOf(rootPath), location)
+        }
+
+        function openRepositoryFiles(rootPath, path) {
+          selectFile(rootPath, path)
+          setFilter('')
+          setMode(MODE.files)
+        }
 
         const switchSide = useCallback((side) => {
           setChangesSelection((previous) => (previous === null ? null : { ...previous, side }))
@@ -4456,51 +4645,70 @@ window.__ModuleLoader__.load({
           }
         }, [activeRepo, refreshRepository])
 
-        /**
-         * 推送当前分支（`branch/push`）。成功就刷新仓库状态 —— 提示条由 `status.sync` 驱动，
-         * 刷新后自己消失/换成别的状态；失败把原因留在提示条里，不弹窗。
-         * 正在执行时用 ref 挡住重复点击（state 要等下一遍渲染才生效）。
-         */
-        const pushBranchNow = useCallback(async () => {
-          const root = activeRootRef.current
-          if (root === null || root.isGit !== true || remoteActionRef.current.busy === true) return null
-          setRemoteAction({ busy: true, error: null })
+        const inspectIgnoreEntry = useCallback(async (relPath) => {
+          if (activeRepo === null || stagePendingRef.current !== null) return null
+          setStatusError(null)
           try {
-            const value = await api.pushBranch({ rootPath: root.path })
-            setRemoteAction({ busy: false, error: null })
-            setToolbarNote({ tone: 'info', text: tRef.current('sync.pushed', { branch: value.branch }) })
-            await refreshRepository()
-            return value
+            return await api.probeIgnoreFile({ rootPath: activeRepo.path, path: relPath })
           } catch (error) {
-            setRemoteAction({ busy: false, error: api.describeError(error, tRef.current) })
+            setStatusError(api.describeError(error, tRef.current))
             return null
           }
-        }, [refreshRepository])
+        }, [activeRepo])
 
-        /**
-         * 收尾「远端分支已被删除」的本地分支（`branch/cleanup`）：宿主一次做完
-         * 取远程更新 → 切回默认分支 → 快进 → 删本地分支。
-         * 成功会切换分支，所以要重新解析根（行尾分支名）并重读 status。
-         */
-        const cleanupBranchNow = useCallback(async () => {
-          const root = activeRootRef.current
-          if (root === null || root.isGit !== true || remoteActionRef.current.busy === true) return null
-          setRemoteAction({ busy: true, error: null })
+        const ignoreEntry = useCallback(async (relPath, stopTracking) => {
+          if (activeRepo === null || stagePendingRef.current !== null) return { ok: false }
+          stagePendingRef.current = relPath
+          setStagePending(relPath)
+          setStatusError(null)
           try {
-            const value = await api.cleanupBranch({ rootPath: root.path })
-            setRemoteAction({ busy: false, error: null })
-            setToolbarNote({
-              tone: 'info',
-              text: tRef.current('sync.cleaned', { branch: value.branch, base: value.base })
-            })
-            await resolveProject()
+            const result = await api.ignoreFile({ rootPath: activeRepo.path, path: relPath, stopTracking: stopTracking === true })
             await refreshRepository()
+            setDiffNonce((previous) => previous + 1)
+            setToolbarNote({ tone: 'info', text: tRef.current(result.stoppedTracking ? 'ignore.doneStopped' : result.tracked ? 'ignore.doneTracked' : 'ignore.done') })
+            return { ok: true }
+          } catch (error) {
+            setStatusError(api.describeError(error, tRef.current))
+            await refreshRepository()
+            return { ok: false }
+          } finally {
+            stagePendingRef.current = null
+            setStagePending(null)
+          }
+        }, [activeRepo, refreshRepository])
+
+        /** 同步与收尾共用忙碌锁；失败也刷新，真实合并冲突必须留在变更列表。 */
+        const 执行远端动作 = useCallback(async (root, 收尾 = false) => {
+          if (root === null || root.isGit !== true || remoteActionRef.current.busy === true) return null
+          remoteActionRef.current = { busy: true, error: null, errorCode: null }
+          setRemoteAction(remoteActionRef.current)
+          let 失败 = null
+          try {
+            const value = await (收尾 ? api.cleanupBranch : api.syncBranch)({ rootPath: root.path })
+            if (activeRootRef.current?.path === root.path) setToolbarNote({
+              tone: 'info',
+              text: 收尾 ? tRef.current('sync.cleaned', { branch: value.branch, base: value.base })
+                : tRef.current('sync.done', { branch: value.branch })
+            })
+            if (收尾) await resolveProject()
             return value
           } catch (error) {
-            setRemoteAction({ busy: false, error: api.describeError(error, tRef.current) })
+            失败 = error
             return null
+          } finally {
+            await refreshRepository()
+            setDiffNonce((previous) => previous + 1)
+            const 仍在原仓库 = activeRootRef.current?.path === root.path
+            remoteActionRef.current = {
+              busy: false,
+              error: 失败 === null || !仍在原仓库 ? null : api.describeError(失败, tRef.current),
+              errorCode: 仍在原仓库 ? 失败?.code ?? null : null
+            }
+            setRemoteAction(remoteActionRef.current)
           }
         }, [resolveProject, refreshRepository])
+        const 同步当前分支 = useCallback(() => 执行远端动作(activeRootRef.current), [执行远端动作])
+        const cleanupBranchNow = useCallback(() => 执行远端动作(activeRootRef.current, true), [执行远端动作])
 
         const commitStaged = useCallback(async () => {
           if (activeRepo === null) return
@@ -4510,25 +4718,25 @@ window.__ModuleLoader__.load({
           setCommitNote(null)
           try {
             const result = await api.commitChanges({ rootPath: activeRepo.path, message })
-            setCommitMessage('')
+            const 仍在原仓库 = activeRootRef.current?.path === activeRepo.path
+            if (仍在原仓库) setCommitMessage('')
             const subject = result.subject.trim()
-            setCommitNote({
+            if (仍在原仓库) setCommitNote({
               tone: 'info',
               text: subject === ''
                 ? tRef.current('commit.done', { head: result.head })
                 : tRef.current('commit.doneSubject', { head: result.head, subject })
             })
             setDiffNonce((previous) => previous + 1)
-            // 提交成功后按偏好自动推送；推送成功时它自己会刷新 status（提示条随之消失/换状态）。
-            // 没推或推失败时补一次刷新，让提示条按新的 ahead 状态出现（失败原因会显示在里面）。
-            const pushedAfterCommit = postCommitPush === true ? await pushBranchNow() : null
-            if (pushedAfterCommit === null) await refreshRepository()
+            // 保留外部偏好 key，但提交后的动作与手动按钮完全相同，首次提交也同步。
+            if (postCommitPush === true) await 执行远端动作(activeRepo)
+            else await refreshRepository()
           } catch (error) {
-            setCommitNote({ tone: 'error', text: api.describeError(error, tRef.current) })
+            if (activeRootRef.current?.path === activeRepo.path) setCommitNote({ tone: 'error', text: api.describeError(error, tRef.current) })
           } finally {
             setCommitBusy(false)
           }
-        }, [activeRepo, commitMessage, commitBusy, refreshRepository, postCommitPush, pushBranchNow])
+        }, [activeRepo, commitMessage, commitBusy, refreshRepository, postCommitPush, 执行远端动作])
 
         /** 改输入就清掉上一次的结果提示：用户已经在写新的说明了。 */
         const changeCommitMessage = useCallback((text) => {
@@ -4758,6 +4966,22 @@ window.__ModuleLoader__.load({
           })
         }, [setCollapsedGroups])
 
+        const saveIgnoredPaths = useCallback(async (projectRoot, paths) => {
+          try {
+            const next = await api.setRootIgnores({ projectRoot, paths })
+            if (projectRef.current.projectRoot !== projectRoot) return
+            writeSnapshot(projectKey, next)
+            setProject(next)
+            setActiveRootId((previous) => {
+              if (next.roots.some((root) => root.id === previous && root.isGit && !root.hidden)) return previous
+              return next.roots.find((root) => root.isGit && !root.hidden)?.id
+                ?? next.roots.find((root) => !root.hidden)?.id ?? null
+            })
+          } catch (error) {
+            throw new Error(api.describeError(error, tRef.current))
+          }
+        }, [projectKey])
+
         const selectRoot = useCallback((root) => {
           if (root === null) return
           setActiveRootId(root.id)
@@ -4771,7 +4995,7 @@ window.__ModuleLoader__.load({
           try {
             const value = await api.addRoot({ projectRoot, path: dir })
             const nextRoots = value.roots
-            setProject({ projectRoot: value.projectRoot, roots: nextRoots, warnings: value.warnings })
+            setProject(value)
             const added = nextRoots.find((root) => root.path.toLowerCase() === dir.replace(/\\/g, '/').toLowerCase())
             if (added !== undefined) setActiveRootId(added.id)
             else if (nextRoots.length > 0) setActiveRootId(nextRoots[nextRoots.length - 1].id)
@@ -4787,7 +5011,7 @@ window.__ModuleLoader__.load({
           try {
             const value = await api.removeRoot({ projectRoot, path: root.path })
             const nextRoots = value.roots
-            setProject({ projectRoot: value.projectRoot, roots: nextRoots, warnings: value.warnings })
+            setProject(value)
             setActiveRootId((previous) => (
               previous === root.id ? (nextRoots.length > 0 ? nextRoots[0].id : null) : previous
             ))
@@ -4799,13 +5023,14 @@ window.__ModuleLoader__.load({
         /** 隐藏 / 取消隐藏之后，若当前选中的那个根被藏起来了，落到第一个还看得见的根上。 */
         const applyRootsChange = useCallback((value, hiddenRoot) => {
           const nextRoots = value.roots
-          setProject({ projectRoot: value.projectRoot, roots: nextRoots, warnings: value.warnings })
+          writeSnapshot(projectKey, value)
+          setProject(value)
           setActiveRootId((previous) => {
-            if (previous !== hiddenRoot.id) return previous
-            const fallback = nextRoots.find((root) => root.hidden !== true)
-            return fallback === undefined ? null : fallback.id
+            if (previous !== hiddenRoot.id && previous !== null) return previous
+            if (nextRoots.some((root) => root.id === previous && root.isGit && !root.hidden)) return previous
+            return nextRoots.find((root) => root.isGit && !root.hidden)?.id ?? null
           })
-        }, [])
+        }, [projectKey])
 
         const hideRoot = useCallback(async (root) => {
           const projectRoot = projectRef.current.projectRoot
@@ -4813,7 +5038,7 @@ window.__ModuleLoader__.load({
           try {
             applyRootsChange(await api.hideRoot({ projectRoot, path: root.path }), root)
           } catch (error) {
-            setRootsError(api.describeError(error, tRef.current))
+            throw new Error(api.describeError(error, tRef.current))
           }
         }, [applyRootsChange])
 
@@ -4823,7 +5048,7 @@ window.__ModuleLoader__.load({
           try {
             applyRootsChange(await api.unhideRoot({ projectRoot, path: root.path }), root)
           } catch (error) {
-            setRootsError(api.describeError(error, tRef.current))
+            throw new Error(api.describeError(error, tRef.current))
           }
         }, [applyRootsChange])
 
@@ -4908,9 +5133,9 @@ window.__ModuleLoader__.load({
           return value
         }, [resolveProject, refreshRepository])
 
-        const loadDir = useCallback(async (relPath, signal) => (
-          api.listDirectory({ rootPath: browseRootRef.current.path, path: relPath }, { signal })
-        ), [])
+        const loadDir = useCallback((relPath, signal) => (
+          api.listDirectory({ rootPath: browsePath, path: relPath }, { signal })
+        ), [browsePath])
 
         /* ------------------------------ 远端账号 ------------------------------ */
 
@@ -4920,7 +5145,11 @@ window.__ModuleLoader__.load({
           if (accountId === null) return
           const token = remoteReposGuard.begin()
           setRemoteLoading(true)
-          if (append !== true) setRemoteError(null)
+          if (append !== true) {
+            setRemoteError(null)
+            setRemoteErrorCode(null)
+            setRemoteErrorDetails(null)
+          }
           try {
             const value = await api.listRemoteRepos({ accountId, page })
             if (!remoteReposGuard.isLatest(token)) return
@@ -4929,6 +5158,8 @@ window.__ModuleLoader__.load({
           } catch (error) {
             if (!remoteReposGuard.isLatest(token)) return
             setRemoteError(api.describeError(error, tRef.current))
+            setRemoteErrorCode(error?.code ?? null)
+            setRemoteErrorDetails(error?.details ?? null)
             if (append !== true) setRemoteRepos([])
           } finally {
             if (remoteReposGuard.isLatest(token)) setRemoteLoading(false)
@@ -4998,6 +5229,7 @@ window.__ModuleLoader__.load({
           const data = remoteDetail === null ? null : remoteDetail.data
           if (data !== null && data.accountId === remoteSelection.accountId && data.repo.fullName === remoteSelection.fullName) return
           loadRemoteDetail(remoteSelection)
+          clearMergedPulls()
           // 故意不依赖 remoteDetail：失败后等用户点重试，不自动循环请求
           // eslint-disable-next-line -- 只跟随选中项
         }, [mode, openPull, remoteSelection, loadRemoteDetail])
@@ -5548,7 +5780,7 @@ window.__ModuleLoader__.load({
             // 文件页签的保存：焦点在编辑器里时由 FileEditor 处理（它能拿到光标位置），
             // 这里负责焦点在文件树 / 工具条的情况。任何模式下都不让浏览器弹「保存网页」。
             event.preventDefault()
-            if (!inField && mode === MODE.files && fileSelection !== null) saveDraft(false)
+            if (!inField && mode === MODE.files && filePath !== null) saveDraft(false)
             return
           }
           if (inField) return
@@ -5556,7 +5788,7 @@ window.__ModuleLoader__.load({
             event.preventDefault()
             refreshAll()
           }
-        }, [refreshAll, mode, fileSelection, saveDraft])
+        }, [refreshAll, mode, filePath, saveDraft])
 
         /* ------------------------------ 派生 ------------------------------ */
         const selectedChangePath = changesSelection === null ? null : changesSelection.path
@@ -5575,7 +5807,6 @@ window.__ModuleLoader__.load({
         }, [project.warnings, activeRoot])
 
         /* ------------------------------ 渲染 ------------------------------ */
-        // 仓库切换只发生在变更模式的「储存库」列表里；文件模式固定浏览项目根，不放选择器。
         const toolbar = h('div', { className: 'dgp-toolbar' },
           h('div', { className: 'dgp-tbar-row' },
             h('div', { className: 'dgp-seg', role: 'tablist' },
@@ -5743,12 +5974,19 @@ window.__ModuleLoader__.load({
             repos: visibleRemoteRepos,
             loading: remoteLoading,
             error: remoteError,
+            errorCode: remoteErrorCode,
+            errorDetails: remoteErrorDetails,
             hasMore: remoteHasMore,
             filter: remoteFilter,
             clone: cloneState,
             now: cloneNow,
             onSelectAccount: (account) => selectRemoteAccount(account.id),
             onRefresh: () => loadRepos(remoteAccountId, 1, false),
+            onReauthenticate: () => {
+              if (remoteErrorDetails?.status !== 401 || !remoteErrorDetails?.accountId) return
+              setReauthRequest({ accountId: remoteErrorDetails.accountId, source: 'remote' })
+              openSettings()
+            },
             onLoadMore: () => loadRepos(remoteAccountId, Math.floor(remoteRepos.length / 100) + 1, true),
             onFilterChange: setRemoteFilter,
             onOpenSettings: () => {
@@ -5764,45 +6002,61 @@ window.__ModuleLoader__.load({
             t
           })
         } else if (mode === MODE.changes) {
+          const repositories = h(RepoList, {
+            roots: allGitRoots,
+            activeRootId: activeRoot === null ? null : activeRoot.id,
+            open: repositoriesOpen === true,
+            onToggleOpen: () => setRepositoriesOpen(repositoriesOpen !== true),
+            onSelect: selectRoot,
+            onOpenFiles: (root) => openRepositoryFiles(root.repoRoot, null),
+            onAdd: addExternalRoot,
+            onRemove: removeExternalRoot,
+            onHide: hideRoot,
+            onUnhide: unhideRoot,
+            onLoadBranches: loadBranches,
+            onSwitchBranch: switchBranch,
+            onFetchBranches: fetchBranches,
+            onPullBranch: pullBranchNow,
+            onTrackBranch: trackBranchAt,
+            onCreateBranch: createBranch,
+            stats: rootStats,
+            t
+          })
           if (allGitRoots.length === 0) {
             // 整个项目里没有任何工作树：变更列表无从谈起，但文件浏览照常可用。
-            leftPane = h(EmptyState, {
-              icon: 'git-branch',
-              title: t('status.notRepo'),
-              description: t('status.notRepoHint'),
-              actions: [h('button', {
-                key: 'browse',
-                type: 'button',
-                className: 'dgp-btn',
-                'data-size': 'sm',
-                onClick: () => setMode(MODE.files)
-              }, t('mode.files'))]
-            })
+            leftPane = h('div', { className: 'dgp-changes' },
+              project.projectRoot ? repositories : null,
+              h(EmptyState, {
+                icon: 'git-branch',
+                title: t('status.notRepo'),
+                description: t('status.notRepoHint'),
+                actions: [h('button', {
+                  key: 'browse',
+                  type: 'button',
+                  className: 'dgp-btn',
+                  'data-size': 'sm',
+                  onClick: () => setMode(MODE.files)
+                }, t('mode.files')), h('button', {
+                  key: 'settings',
+                  type: 'button',
+                  className: 'dgp-btn',
+                  'data-size': 'sm',
+                  onClick: openSettings
+                }, t('settings.open'))]
+              }))
           } else {
             // VS Code 的排布：上面「储存库」，下面「变更」（提交框 + 分组）。
             leftPane = h('div', { className: 'dgp-changes' },
-              h(RepoList, {
-                roots: allGitRoots,
-                activeRootId: activeRoot === null ? null : activeRoot.id,
-                open: repositoriesOpen === true,
-                onToggleOpen: () => setRepositoriesOpen(repositoriesOpen !== true),
-                onSelect: selectRoot,
-                onAdd: addExternalRoot,
-                onRemove: removeExternalRoot,
-                onHide: hideRoot,
-                onUnhide: unhideRoot,
-                onLoadBranches: loadBranches,
-                onSwitchBranch: switchBranch,
-                onFetchBranches: fetchBranches,
-                onPullBranch: pullBranchNow,
-                onTrackBranch: trackBranchAt,
-                onCreateBranch: createBranch,
-                stats: rootStats,
-                t
-              }),
+              repositories,
               linkedPull !== null && (linkedPull.data === null || linkedPull.data.rootId === (activeRoot === null ? null : activeRoot.id))
                 ? h(PullStatusCard, {
                   card: linkedPull,
+                  accounts,
+                  onReauthenticate: () => {
+                    if (linkedPull.errorDetails?.status !== 401 || !linkedPull.errorDetails?.accountId) return
+                    setReauthRequest({ accountId: linkedPull.errorDetails.accountId, source: 'changes', root: activeRepo })
+                    openSettings()
+                  },
                   unread: linkedPull.data !== null && linkedPull.data.linked === true
                     ? Math.max(0, (Array.isArray(linkedPull.data.comments) ? linkedPull.data.comments.length : 0)
                       - (readPrefs().pullSeen?.[linkedPull.data.accountId + '#' + linkedPull.data.number] ?? 0))
@@ -5813,22 +6067,17 @@ window.__ModuleLoader__.load({
                   t
                 })
                 : null,
-              /**
-               * 本地分支与远端不同步时的常驻提示。三种状态各自下一步不同：
-               *   never-pushed / ahead → 推送（带按钮）
-               *   remote-deleted       → 收尾（切回默认分支并删除本地分支，绝不普通推送重建已合并分支）
-               *   behind / diverged    → 不提示推送（那是该拉取/处理分叉），交给分支菜单的「拉取」。
-               * synced / unknown 什么都不显示。
-               */
-              status !== null && SYNC_HINT_STATES.includes(status.sync.state)
+              // 日常不同步状态统一一个动作；synced / unknown 不占空间。
+              status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || remoteAction.busy || remoteAction.error !== null)
                 ? h(PushHint, {
                   branch: status.branch,
                   sync: status.sync,
                   t,
-                  onPush: pushBranchNow,
+                  onSync: 同步当前分支,
                   onCleanup: cleanupBranchNow,
                   busy: remoteAction.busy,
-                  error: remoteAction.error
+                  error: remoteAction.error,
+                  errorCode: remoteAction.errorCode
                 })
                 : null,
               // 提交框只在「有可操作的仓库」时存在：没有仓库时它既没有提交对象，
@@ -5839,6 +6088,7 @@ window.__ModuleLoader__.load({
                   message: commitMessage,
                   stagedCount,
                   changeCount,
+                  mergePending: status?.inProgress === 'merge',
                   busy: commitBusy,
                   generating: commitGenerating,
                   elapsedMs: generateElapsed,
@@ -5851,17 +6101,21 @@ window.__ModuleLoader__.load({
                   t
                 }),
               h(ChangesList, {
+                key: activeRepo?.path ?? 'no-repo',
                 status,
                 loading: statusLoading && status === null,
                 view: changesView,
                 untrackedMode,
                 selectedPath: selectedChangePath,
                 onSelect: selectEntry,
+                onOpenFile: (path) => openRepositoryFiles(status.repoRoot, path),
                 filter,
                 collapsedGroups,
                 onToggleGroup: toggleGroup,
                 onStage: stageEntry,
                 onDiscard: discardEntry,
+                onInspectIgnore: inspectIgnoreEntry,
+                onIgnore: ignoreEntry,
                 pendingPath: stagePending,
                 onStageGroup: stageGroup,
                 pendingGroup: stagePending,
@@ -5870,9 +6124,10 @@ window.__ModuleLoader__.load({
           }
         } else {
           leftPane = h(FileTree, {
-            rootPath: browseRoot === null ? null : browseRoot.path,
-            selectedPath: fileSelection === null ? null : fileSelection.path,
-            onSelectFile: selectFile,
+            key: browsePath,
+            rootPath: browsePath,
+            selectedPath: filePath,
+            onSelectFile: (path) => selectFile(browsePath, path),
             filter,
             loadDir,
             dirtyPaths,
@@ -5930,6 +6185,8 @@ window.__ModuleLoader__.load({
           rightPane = h(RemoteDetail, {
             selection: remoteSelection,
             detail: remoteDetail,
+            mergedPulls: mergedPullsResource.state,
+            onLoadMergedPulls: loadMergedPulls,
             // 分支区：数据 + 各类操作都走 Panel，组件只做交互与错误呈现
             branchState: remoteBranches,
             onReloadBranches: () => loadRemoteBranches(remoteSelection),
@@ -5949,13 +6206,18 @@ window.__ModuleLoader__.load({
             t
           })
         } else if (mode === MODE.changes) {
-          if (changesSelection === null) {
+          const allReposHidden = allGitRoots.length > 0 && gitRoots.length === 0
+          if (allReposHidden || changesSelection === null) {
             // 和 DiffView 用同一个容器壳，空态与有内容时的几何完全一致（居中，不贴左上角）
             rightPane = h('div', { className: 'dgp-viewer' },
               h(EmptyState, {
                 icon: 'file-diff',
-                title: t('viewer.placeholderDiff')
+                title: t(allReposHidden ? 'roots.noVisible' : 'viewer.placeholderDiff')
               }))
+          } else if (previewChange) {
+            rightPane = h(MediaPreview, {
+              rootPath: diffRootPath, path: diffPath, oldPath: mediaOldPath, scope: diffSide, revision: diffNonce, t
+            })
           } else {
             rightPane = h(DiffView, {
               diff,
@@ -5969,22 +6231,27 @@ window.__ModuleLoader__.load({
               t
             })
           }
-        } else if (fileSelection === null) {
+        } else if (filePath === null) {
           rightPane = h('div', { className: 'dgp-viewer' },
             h(EmptyState, {
               icon: 'file',
               title: t('viewer.placeholder')
             }))
+        } else if (mediaKind(filePath) !== null) {
+          rightPane = h(MediaPreview, {
+            rootPath: browsePath, path: filePath, scope: 'working', revision: fileNonce, t
+          })
         } else {
-          const path = fileSelection.path
-          const draft = drafts.get(path)
+          const path = filePath
+          const read = fileRead?.rootPath === browsePath && fileRead.path === path ? fileRead : null
+          const draft = draftsRootRef.current === browsePath ? drafts.get(path) : undefined
           const conflict = saveState.conflict !== null && saveState.conflict.path === path ? saveState.conflict : null
           rightPane = h(FileEditor, {
-            record: fileData,
+            record: read?.record ?? null,
             // 编辑器显示的是草稿内容；草稿还没有时退回磁盘内容
             text: draft === undefined ? null : draft.text,
-            loading: fileLoading,
-            error: fileError,
+            loading: read === null,
+            error: read?.error ?? null,
             path,
             wrap,
             dirty: draft !== undefined && draft.text !== draft.savedText,
@@ -6087,7 +6354,11 @@ window.__ModuleLoader__.load({
           ref: bodyRef,
           style: { '--dgp-left-width': String(leftWidth) + 'px' }
         },
-        h('div', { className: 'dgp-pane-left' }, leftPane),
+        h('div', { className: 'dgp-pane-left' },
+          mode === MODE.files && browsePath !== null
+            ? h('div', { className: 'dgp-hint dgp-oneline', title: browsePath }, browsePath)
+            : null,
+          leftPane),
         h('div', {
           className: 'dgp-divider',
           ref: dividerRef,
@@ -6159,6 +6430,9 @@ window.__ModuleLoader__.load({
 
         if (showSettings) {
           content = h(SettingsView, {
+            projectRoot: project.projectRoot,
+            ignoredPaths: project.ignoredPaths,
+            onSaveIgnoredPaths: saveIgnoredPaths,
             models: settingsState.models,
             commitModel: settingsState.commitModel,
             commitThinking: settingsState.commitThinking === true,
@@ -6178,6 +6452,14 @@ window.__ModuleLoader__.load({
             onChangePostCommitPush: setPostCommitPush,
             accounts,
             providers,
+            reauthAccountId,
+            onReauthComplete: () => {
+              setShowSettings(false)
+              const request = reauthRequest
+              setReauthRequest(null)
+              if (request?.source === 'changes') loadLinkedPull(request.root)
+              if (request?.source === 'remote') loadRepos(request.accountId, 1, false)
+            },
             accountsBusy,
             accountsError,
             accountsNotice,
@@ -6185,7 +6467,7 @@ window.__ModuleLoader__.load({
             onUpdateAccount: updateAccount,
             onReadToken: readAccountToken,
             onRemoveAccount: removeAccount,
-            onBack: () => setShowSettings(false),
+            onBack: () => { setShowSettings(false); setReauthRequest(null) },
             t
           })
         }
@@ -6288,10 +6570,10 @@ window.__ModuleLoader__.load({
 
       /**
        * 浮层容器。
-       * @param {{open: boolean, anchorRect: DOMRect|null, onClose: () => void, minWidth?: number, children: any}} props
+       * @param {{open: boolean, anchorRect: {left: number, top: number, bottom: number}, onClose: (restoreFocus?: boolean) => void, minWidth?: number, label?: string, context?: boolean, children: any}} props
        */
       function PopupMenu(props) {
-        const { open, anchorRect, onClose, minWidth = 200, children } = props
+        const { open, anchorRect, onClose, minWidth = 200, label, context = false, children } = props
         const menuRef = useRef(null)
         const [placement, setPlacement] = useState(null)
 
@@ -6318,19 +6600,26 @@ window.__ModuleLoader__.load({
           setPlacement({ left, top, width })
         }, [open, anchorRect, minWidth])
 
+        useLayoutEffect(() => {
+          if (open && context) menuRef.current?.querySelector?.('[data-menu-key]:not(:disabled)')?.focus({ preventScroll: true })
+        }, [open, context, anchorRect])
+
         useEffect(() => {
           if (!open) return undefined
           const onKeyDown = (event) => {
             if (event.key === 'Escape') {
               event.preventDefault()
               event.stopPropagation()
-              onClose()
+              onClose(true)
+            } else if (context && event.key === 'Tab') {
+              // Return to the trigger before the browser advances the normal tab order.
+              onClose(true)
             }
           }
           const onPointerDown = (event) => {
             const node = menuRef.current
             if (node !== null && node.contains(event.target)) return
-            onClose()
+            onClose(false)
           }
           window.addEventListener('keydown', onKeyDown, true)
           window.addEventListener('pointerdown', onPointerDown, true)
@@ -6338,7 +6627,19 @@ window.__ModuleLoader__.load({
             window.removeEventListener('keydown', onKeyDown, true)
             window.removeEventListener('pointerdown', onPointerDown, true)
           }
-        }, [open, onClose])
+        }, [open, onClose, context])
+
+        const navigate = (event) => {
+          if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+          const items = Array.from(menuRef.current.querySelectorAll('[data-menu-key]:not(:disabled)'))
+          if (items.length === 0) return
+          event.preventDefault()
+          event.stopPropagation()
+          const index = items.indexOf(document.activeElement)
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+            : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+          items[next].focus()
+        }
 
         if (!open) return null
 
@@ -6346,12 +6647,15 @@ window.__ModuleLoader__.load({
           ? { left: -9999, top: -9999, minWidth }
           : { left: placement.left, top: placement.top, minWidth: placement.width }
 
-        return h('div', { className: 'dgp-menu-scrim', 'data-dgp-scrim': 'true' },
+        return h('div', { className: 'dgp-menu-scrim', 'data-dgp-scrim': 'true', 'data-context': context || undefined },
           h('div', {
             className: 'dgp-menu',
             ref: menuRef,
             style,
             role: 'menu',
+            'aria-label': label,
+            onKeyDown: context ? navigate : undefined,
+            onContextMenu: context ? (event) => event.preventDefault() : undefined,
             onPointerDown: (event) => event.stopPropagation()
           }, children))
       }
@@ -6534,6 +6838,8 @@ window.__ModuleLoader__.load({
             apply({
               loading: false,
               error: describeError(error, tRef.current),
+              errorCode: error?.code ?? null,
+              errorDetails: error?.details ?? null,
               data: keepOnError ? previousData : null
             })
             return null
@@ -6643,6 +6949,8 @@ window.__ModuleLoader__.load({
         collapsedGroups: {},
         /** 「储存库」区域的展开状态（只在有多个仓库时出现）。 */
         repositoriesOpen: true,
+        /** 是否在「储存库」列表中同时列出已隐藏的仓库。 */
+        repositoriesShowHidden: false,
         /** 变更列表显示方式：list = 一行一个文件（文件名 + 弱化路径），tree = 按文件夹展开。 */
         changesView: 'list',
         /** 未跟踪文件：merge = 并进「未暂存」（VS Code 行为），separate = 单列「未跟踪」组。 */
@@ -6678,6 +6986,7 @@ window.__ModuleLoader__.load({
           out.leftWidth = Math.min(720, Math.max(180, Math.round(input.leftWidth)))
         }
         if (typeof input.repositoriesOpen === 'boolean') out.repositoriesOpen = input.repositoriesOpen
+        if (typeof input.repositoriesShowHidden === 'boolean') out.repositoriesShowHidden = input.repositoriesShowHidden
         if (CHANGES_VIEWS.includes(input.changesView)) out.changesView = input.changesView
         if (UNTRACKED_MODES.includes(input.untrackedMode)) out.untrackedMode = input.untrackedMode
         if (typeof input.postCommitPush === 'boolean') out.postCommitPush = input.postCommitPush
@@ -6889,7 +7198,9 @@ window.__ModuleLoader__.load({
         'model-failed': 'error.modelFailed',
         'model-truncated': 'error.modelFailed',
         // PR 有冲突不是「鉴权失败」：Gitee 用 403 表达冲突，宿主已按响应体区分成 pull-conflict
-        'pull-conflict': 'pull.conflict'
+        'pull-conflict': 'pull.conflict',
+        'sync-conflict': 'sync.conflict',
+        'dirty-worktree': 'sync.dirty'
       }
 
       /**
@@ -6949,9 +7260,17 @@ window.__ModuleLoader__.load({
         return call('diff', payload, options)
       }
 
+      function readPreview(payload, options) {
+        return call('preview/read', payload, options)
+      }
+
       /** 读文件文本内容（path 相对 rootPath）。 */
       function readFile(payload, options) {
         return call('file/read', payload, options)
+      }
+
+      function revealFile(payload, options) {
+        return call('file/reveal', payload, options)
       }
 
       /** 检测更新：宿主执行 `git fetch` 后返回最新 ahead/behind（只读，不动工作区）。 */
@@ -6970,6 +7289,14 @@ window.__ModuleLoader__.load({
       }
 
       /** 退回单个文件的改动（未跟踪文件会被删除）。「退回成什么」由宿主按索引状态判定。 */
+      function probeIgnoreFile(payload, options) {
+        return call('ignore/probe', payload, options)
+      }
+
+      function ignoreFile(payload, options) {
+        return call('ignore/add', payload, options)
+      }
+
       function discardFile(payload, options) {
         return call('index/discard', payload, options)
       }
@@ -7010,6 +7337,11 @@ window.__ModuleLoader__.load({
       /** 仓库详情：代码概况 + 未关闭 issue/PR 数量 + 最近条目。 */
       function remoteDetail(payload, options) {
         return call('remote/detail', payload, options)
+      }
+
+      /** 按需读取已合并 PR。 */
+      function remoteMergedPulls(payload, options) {
+        return call('remote/merged-pulls', payload, options)
       }
 
       /** 批量取若干仓库的未合并 PR 数量。 */
@@ -7094,6 +7426,11 @@ window.__ModuleLoader__.load({
         return call('roots/unhide', payload, options)
       }
 
+      /** 保存当前项目的自动发现忽略列表，并返回重新解析后的仓库。 */
+      function setRootIgnores(payload, options) {
+        return call('roots/ignore/set', payload, options)
+      }
+
       /**
        * 「储存库」行的改动规模：每个仓库的改动文件数与增删行数。
        *
@@ -7147,12 +7484,11 @@ window.__ModuleLoader__.load({
         return call('branch/create', payload, options)
       }
 
-      /**
-       * 推送当前分支到 origin（`git push --set-upstream origin <当前分支>`，用本机 git 凭据）。
-       *
-       * 网络写操作：超时给到 5 分钟。认证失败（`git-auth-failed`）与「远端有你没有的提交」
-       * （`not-fast-forward`）都带可操作原因，界面直接显示宿主原文。
-       */
+      /** 获取 origin 更新、合并同名分支并普通推送；不自动重试或切换策略。 */
+      function syncBranch(payload, options) {
+        return call('branch/sync', payload, withTimeout(options, 300_000))
+      }
+
       function pushBranch(payload, options) {
         return call('branch/push', payload, withTimeout(options, 300_000))
       }
@@ -7256,30 +7592,20 @@ window.__ModuleLoader__.load({
         return t('error.generic', { message })
       }
 
-      Object.assign(exports, { call, resolveProject, readStatus, readDiff, readFile, fetchRemote, writeFile, stageFile, discardFile, stageGroup, listAccounts, addAccount, updateAccount, readAccountToken, removeAccount, listRemoteRepos, remoteDetail, remotePullCounts, remotePull, remotePullReview, remotePullTest, remotePullFile, remotePullAiReview, remotePullPrepareReview, remotePullSessionReview, remotePullCloneForReview, remotePullState, remotePullComment, remotePullPass, remotePullMerge, cloneRemoteRepo, hideRoot, unhideRoot, rootStats, listBranches, remoteBranches, deleteLocalBranch, deleteRemoteBranch, trackBranch, switchBranch, createBranch, pushBranch, cleanupBranch, commitChanges, commitMessage, prPrepare, pullBranch, pluginInfo, pluginUpdate, prLinked, prGenerate, prCreate, listModels, readSettings, writeSettings, listDirectory, addRoot, removeRoot, describeError });
+      Object.assign(exports, { call, resolveProject, readStatus, readDiff, readPreview, readFile, revealFile, fetchRemote, writeFile, stageFile, probeIgnoreFile, ignoreFile, discardFile, stageGroup, listAccounts, addAccount, updateAccount, readAccountToken, removeAccount, listRemoteRepos, remoteDetail, remoteMergedPulls, remotePullCounts, remotePull, remotePullReview, remotePullTest, remotePullFile, remotePullAiReview, remotePullPrepareReview, remotePullSessionReview, remotePullCloneForReview, remotePullState, remotePullComment, remotePullPass, remotePullMerge, cloneRemoteRepo, hideRoot, unhideRoot, setRootIgnores, rootStats, listBranches, remoteBranches, deleteLocalBranch, deleteRemoteBranch, trackBranch, switchBranch, createBranch, syncBranch, pushBranch, cleanupBranch, commitChanges, commitMessage, prPrepare, pullBranch, pluginInfo, pluginUpdate, prLinked, prGenerate, prCreate, listModels, readSettings, writeSettings, listDirectory, addRoot, removeRoot, describeError });
 
     });
     __define("./components/RepoList.js", (exports, module) => {
       /**
        * src/components/RepoList.js —— 「储存库」区域（VS Code 的 Repositories）
        *
-       * 结构：
-       *   div.dgp-repolist
-       *   ├─ div.dgp-repolist-head
-       *   │  ├─ button.dgp-repolist-toggle   ← 折叠/展开，带数量
-       *   │  ├─ button[data-dgp-repolist-hidden] ← 有隐藏仓库时才出现：展开/收起它们
-       *   │  └─ button[data-action=add-root] ← 添加外部仓库
-       *   ├─ ul.dgp-level
-       *   │  └─ li > div.dgp-row-wrap
-       *   │     ├─ button.dgp-repo-row[data-dgp-repo][data-hidden] ← 只选中该仓库，不打开分支菜单
-       *   │     ├─ span.dgp-repo-stats[data-dgp-repo-stats]        ← 改动文件数 + 增删行数（有改动才出现）
-       *   │     ├─ button.dgp-repo-branch[data-dgp-branch] ← 贴在行的最右侧；只有点它才打开分支菜单
-       *   │     └─ AddRootForm / 分支菜单（菜单里也能隐藏 / 取消隐藏 / 移除）
+       * 标题栏控制折叠、显示范围和添加；仓库行右键处理可见性，分支按钮保留 Git 操作。
        *
        * 分支菜单的取数、切换与创建都通过 props 交给 Panel：这里只负责交互与错误呈现，
        * 切换失败（例如本地改动会被覆盖）原样显示 git 的话，让用户自己决定怎么处理。
        */
       const { h, useRef, useState } = __m("./platform.js");
+      const { usePref } = __m("./store.js");
       const { Icon } = __m("./ui/Icon.js");
       const { MenuItem, MenuLabel, PopupMenu } = __m("./ui/Menu.js");
       const { AddRootForm } = __m("./components/AddRootForm.js");
@@ -7360,19 +7686,20 @@ window.__ModuleLoader__.load({
       const BRANCH_FILTER_THRESHOLD = 8
 
       function RepoList(props) {
-        const { roots, activeRootId, open, stats, onToggleOpen, onSelect, onAdd, onHide, onUnhide, onRemove, onLoadBranches, onSwitchBranch, onTrackBranch, onPullBranch, onFetchBranches, onCreateBranch, t } = props
+        const { roots, activeRootId, open, stats, onToggleOpen, onSelect, onOpenFiles, onAdd, onHide, onUnhide, onRemove, onLoadBranches, onSwitchBranch, onTrackBranch, onPullBranch, onFetchBranches, onCreateBranch, t } = props
         const [formOpen, setFormOpen] = useState(false)
-        /** 已隐藏的仓库默认收起；这里只记「要不要放出来看」，持久化的是隐藏列表本身。 */
-        const [showHidden, setShowHidden] = useState(false)
+        const [showHidden, setShowHidden] = usePref('repositoriesShowHidden')
+        const [contextMenu, setContextMenu] = useState(null)
+        const [rootActionError, setRootActionError] = useState(null)
+        const actionPending = useRef(false)
+        const filterRef = useRef(null)
         const [branchMenu, setBranchMenu] = useState(null)
         /** 菜单世代号：晚到的响应只能写回「发起它的那一次打开」的菜单。 */
         const menuSeqRef = useRef(0)
 
-        if (roots.length === 0) return null
-
         const visibleRoots = roots.filter((root) => root.hidden !== true)
-        const hiddenRoots = roots.filter((root) => root.hidden === true)
-        const listedRoots = showHidden ? visibleRoots.concat(hiddenRoots) : visibleRoots
+        const hiddenCount = roots.length - visibleRoots.length
+        const listedRoots = showHidden ? roots : visibleRoots
 
         const closeForm = () => setFormOpen(false)
         const closeBranches = () => setBranchMenu(null)
@@ -7383,6 +7710,7 @@ window.__ModuleLoader__.load({
          * 否则「点 A 建分支 → 关掉 → 再打开 A → 旧响应落地」会把旧错误/旧列表画上去。
          */
         const openBranches = (root, rect) => {
+          setContextMenu(null)
           menuSeqRef.current += 1
           setBranchMenu(emptyBranchMenu(root, rect, menuSeqRef.current))
         }
@@ -7402,18 +7730,50 @@ window.__ModuleLoader__.load({
           setBranchMenu((previous) => (previous !== null && previous.seq === menu.seq ? null : previous))
         }
 
-        /** 隐藏 / 取消隐藏 / 移除：都从分支菜单触发，执行后关掉菜单；失败就把菜单重开在最上面报错。 */
-        const runRootAction = (handler, root) => {
+        const closeContext = (restoreFocus) => {
+          const trigger = contextMenu?.trigger
+          if (restoreFocus && trigger?.isConnected) trigger.focus({ preventScroll: true })
+          setContextMenu(null)
+        }
+
+        const openContext = (root, trigger, point) => {
           closeBranches()
-          handler(root).catch((error) => {
-            menuSeqRef.current += 1
-            setBranchMenu({
-              ...emptyBranchMenu(root, null, menuSeqRef.current),
-              loading: false,
-              error: error.message
-            })
+          setContextMenu({ rootId: root.id, trigger, rect: point ?? trigger.getBoundingClientRect() })
+        }
+
+        const runRootAction = async (handler, root, focusFilter = false) => {
+          if (actionPending.current) return
+          actionPending.current = true
+          closeBranches()
+          closeContext(!focusFilter)
+          if (focusFilter) filterRef.current?.focus({ preventScroll: true })
+          setRootActionError(null)
+          try {
+            await handler(root)
+          } catch (error) {
+            setRootActionError(t('roots.actionFailed', { message: error.message }))
+          } finally {
+            actionPending.current = false
+          }
+        }
+
+        const visibilityItem = (root, fromContext = false) => {
+          const hidden = root.hidden === true
+          const label = t(hidden ? 'roots.unhide' : 'roots.hide')
+          return h(MenuItem, {
+            icon: hidden ? 'eye' : 'eye-off',
+            label,
+            title: hidden ? label : t('roots.hideHint'),
+            dataKey: hidden ? 'repo-unhide' : 'repo-hide',
+            onClick: () => runRootAction(hidden ? onUnhide : onHide, root, !fromContext || (!hidden && !showHidden))
           })
         }
+
+        const contextRoot = open ? listedRoots.find((root) => root.id === contextMenu?.rootId) : undefined
+        const contextNode = contextRoot === undefined ? null : h(PopupMenu, {
+          open: true, context: true, anchorRect: contextMenu.rect, onClose: closeContext,
+          label: t('roots.actions', { name: contextRoot.name })
+        }, h(MenuLabel, null, contextRoot.name), visibilityItem(contextRoot, true))
 
         const loadBranches = (root, rect) => {
           openBranches(root, rect)
@@ -7719,24 +8079,8 @@ window.__ModuleLoader__.load({
             branchMenu.error === null || branchMenu.blocked !== null
               ? null
               : h(MenuLabel, null, t('branch.failed', { message: branchMenu.error })),
-            branchMenu.root.kind === 'primary'
-              ? null
-              : h('div', { className: 'dgp-menu-sep', role: 'separator' }),
-            branchMenu.root.kind === 'primary'
-              ? null
-              : (branchMenu.root.hidden === true
-                ? h(MenuItem, {
-                  icon: 'eye',
-                  label: t('roots.unhide', { name: branchMenu.root.name }),
-                  dataKey: 'repo-unhide',
-                  onClick: () => runRootAction(onUnhide, branchMenu.root)
-                })
-                : h(MenuItem, {
-                  icon: 'eye-off',
-                  label: t('roots.hide', { name: branchMenu.root.name }),
-                  dataKey: 'repo-hide',
-                  onClick: () => runRootAction(onHide, branchMenu.root)
-                })),
+            h('div', { className: 'dgp-menu-sep', role: 'separator' }),
+            visibilityItem(branchMenu.root),
             branchMenu.root.kind === 'extra'
               ? h(MenuItem, {
                 icon: 'trash',
@@ -7793,33 +8137,50 @@ window.__ModuleLoader__.load({
             h('span', { className: 'dgp-caret', 'data-open': open ? 'true' : 'false' },
               h(Icon, { name: 'chevron-right', size: 12 })),
             h('span', { className: 'dgp-repolist-title' }, t('roots.title')),
-            h('span', { className: 'dgp-group-count' }, String(visibleRoots.length))),
-            hiddenRoots.length === 0
-              ? null
-              : h('button', {
+            h('span', { className: 'dgp-group-count' }, String(listedRoots.length))),
+            h('div', { className: 'dgp-repolist-actions' },
+              h('button', {
+                type: 'button',
+                ref: filterRef,
+                className: 'dgp-iconbtn dgp-repolist-filter',
+                'data-dgp-repolist-hidden': String(showHidden),
+                'aria-pressed': showHidden,
+                title: t('roots.filterHint', { count: hiddenCount, mode: t(showHidden ? 'roots.showAll' : 'roots.showVisible') }),
+                onClick: () => {
+                  setShowHidden(!showHidden)
+                  if (!open) onToggleOpen()
+                }
+              }, h(Icon, { name: 'eye', size: 14 }), t('roots.showAll')),
+              h('button', {
                 type: 'button',
                 className: 'dgp-iconbtn',
-                style: { width: 22, height: 22, gap: 2 },
-                'data-dgp-repolist-hidden': showHidden ? 'true' : 'false',
-                'aria-pressed': showHidden,
-                title: t(showHidden ? 'roots.hiddenCollapse' : 'roots.hiddenShow', { count: hiddenRoots.length }),
-                'aria-label': t(showHidden ? 'roots.hiddenCollapse' : 'roots.hiddenShow', { count: hiddenRoots.length }),
-                onClick: () => setShowHidden((previous) => !previous)
-              },
-              h(Icon, { name: showHidden ? 'eye-off' : 'eye', size: 14 }),
-              h('span', { className: 'dgp-repolist-hidden-count' }, String(hiddenRoots.length))),
-            h('button', {
-              type: 'button',
-              className: 'dgp-iconbtn',
-              style: { width: 22, height: 22 },
-              'data-action': 'add-root',
-              title: t('toolbar.addRoot'),
-              'aria-label': t('toolbar.addRoot'),
-              onClick: () => setFormOpen((previous) => !previous)
-            }, h(Icon, { name: 'plus', size: 14 }))),
+                'data-action': 'add-root',
+                'aria-expanded': open && formOpen,
+                title: t('toolbar.addRoot'),
+                'aria-label': t('toolbar.addRoot'),
+                onClick: () => {
+                  if (!open) onToggleOpen()
+                  setFormOpen(!open || !formOpen)
+                }
+              }, h(Icon, { name: 'plus', size: 14 })))),
 
-          open
-            ? h('ul', { className: 'dgp-level dgp-repolist-rows', role: 'none' },
+          open && formOpen
+            ? h(AddRootForm, {
+              t,
+              onCancel: closeForm,
+              onAdd: async (dir) => {
+                await onAdd(dir)
+                setFormOpen(false)
+              }
+            })
+            : null,
+          rootActionError === null ? null : h('p', { className: 'dgp-inline-note dgp-repolist-note', 'data-tone': 'error', role: 'status' }, rootActionError),
+          open && hiddenCount > 0 && listedRoots.length === 0
+            ? h('p', { className: 'dgp-repolist-note', role: 'status' }, t('roots.allHidden'))
+            : null,
+
+          open && listedRoots.length > 0
+            ? h('ul', { className: 'dgp-level dgp-repolist-rows', role: 'list' },
               listedRoots.map((root) => {
                 const hidden = root.hidden === true
                 const hasBranch = root.branch !== null && root.branch !== ''
@@ -7827,7 +8188,20 @@ window.__ModuleLoader__.load({
                   h('div', {
                     className: 'dgp-row-wrap dgp-repo-wrap',
                     'data-active': !hidden && root.id === activeRootId ? 'true' : 'false',
-                    'data-hidden': hidden ? 'true' : undefined
+                    'data-hidden': hidden ? 'true' : undefined,
+                    onContextMenu: (event) => {
+                      event.preventDefault()
+                      event.stopPropagation()
+                      const trigger = event.target.closest?.('button') ?? event.currentTarget.querySelector('.dgp-repo-row')
+                      const { clientX, clientY } = event
+                      openContext(root, trigger, clientX || clientY ? { left: clientX, top: clientY, bottom: clientY } : null)
+                    },
+                    onKeyDown: (event) => {
+                      if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return
+                      event.preventDefault()
+                      event.stopPropagation()
+                      openContext(root, event.target, null)
+                    }
                   },
                   h('button', {
                     type: 'button',
@@ -7836,17 +8210,25 @@ window.__ModuleLoader__.load({
                     'data-active': !hidden && root.id === activeRootId ? 'true' : 'false',
                     'data-hidden': hidden ? 'true' : undefined,
                     'aria-current': !hidden && root.id === activeRootId ? 'true' : undefined,
-                    title: root.path,
-                    onClick: () => {
-                      // 已隐藏的行不参与切换：先取消隐藏，才能重新成为当前仓库
-                      if (hidden) return
-                      onSelect(root)
+                    title: hidden ? t('roots.actions', { name: root.name }) : t('roots.openFilesHint', { path: root.repoRoot }),
+                    onDoubleClick: hidden ? undefined : () => onOpenFiles(root),
+                    onKeyDown: (event) => {
+                      if (hidden || event.key !== 'Enter' || !event.shiftKey) return
+                      event.preventDefault()
+                      onOpenFiles(root)
+                    },
+                    'aria-haspopup': hidden ? 'menu' : undefined,
+                    'aria-expanded': hidden ? contextRoot?.id === root.id : undefined,
+                    onClick: (event) => {
+                      if (hidden) openContext(root, event.currentTarget, null)
+                      else onSelect(root)
                     }
                   },
-                  h(Icon, { name: 'git-branch', size: 14 }),
-                  h('span', { className: 'dgp-name dgp-oneline' }, root.name)),
+                  h(Icon, { name: hidden ? 'eye-off' : 'git-branch', size: 14 }),
+                  h('span', { className: 'dgp-name dgp-oneline' }, root.name),
+                  hidden ? h('span', { className: 'dgp-repo-hidden-label' }, t('roots.hiddenTag')) : null),
                   // 改动规模：有改动才出现，没有改动时保持行安静
-                  renderStats(root),
+                  hidden ? null : renderStats(root),
                   // 分支按钮是所有仓库操作（分支 / 拉取 / 隐藏 / 移除）的入口
                   h('button', {
                     type: 'button',
@@ -7864,18 +8246,7 @@ window.__ModuleLoader__.load({
             )
             : null,
 
-          open && formOpen
-            ? h(AddRootForm, {
-              t,
-              onCancel: closeForm,
-              onAdd: async (dir) => {
-                await onAdd(dir)
-                setFormOpen(false)
-              }
-            })
-            : null,
-
-          branchMenuNode)
+          branchMenuNode, contextNode)
       }
 
       Object.assign(exports, { RepoList });
@@ -8215,9 +8586,10 @@ window.__ModuleLoader__.load({
        * 筛选时的展开规则：命中项必须看得见。所以只要筛选框非空，所有分组与目录
        * 一律按展开处理 —— 否则用户输入关键词，看到的却是一排折叠的分组标题。
        */
-      const { h, useEffect, useMemo, useState } = __m("./platform.js");
+      const { h, useEffect, useMemo, useRef, useState } = __m("./platform.js");
       const { Icon, StatusLetter } = __m("./ui/Icon.js");
       const { useTreeCursor } = __m("./ui/useTreeCursor.js");
+      const { FileContextMenu } = __m("./ui/FileContextMenu.js");
       const { dirname, formatCount } = __m("./util/paths.js");
       const { ancestorsFor, buildGroupRows, buildListRows, countFilesUnder, filterEntries, groupChanges, groupActionOf, rowActionOf, rowDiscardKind } = __m("./util/changes.js");
       const { EmptyState, SkeletonRows } = __m("./components/States.js");
@@ -8228,6 +8600,7 @@ window.__ModuleLoader__.load({
           loading = false,
           selectedPath = null,
           onSelect,
+          onOpenFile,
           filter = '',
           collapsedGroups = {},
           onToggleGroup,
@@ -8235,6 +8608,8 @@ window.__ModuleLoader__.load({
           untrackedMode = 'merge',
           onStage,
           onDiscard,
+          onInspectIgnore,
+          onIgnore,
           pendingPath = null,
           onStageGroup,
           pendingGroup = null,
@@ -8247,6 +8622,70 @@ window.__ModuleLoader__.load({
         const [expanded, setExpanded] = useState(() => new Set())
         /** 退回确认：{ path, kind: 'revert'|'delete' }；同一时刻只展开一行。 */
         const [discard, setDiscard] = useState(null)
+        const [contextMenu, setContextMenu] = useState(null)
+        const [ignore, setIgnore] = useState(null)
+        const [inspectingPath, setInspectingPath] = useState(null)
+        const rootIdentity = status?.repoRoot ?? status?.rootPath ?? null
+        const latestRef = useRef(null)
+        latestRef.current = { rootIdentity, files }
+        const ignoreRequestRef = useRef(0)
+        const ignoreCancelRef = useRef(null)
+        const listRef = useRef(null)
+        useEffect(() => {
+          if (ignore !== null) ignoreCancelRef.current?.focus()
+        }, [ignore])
+
+        function stillCurrent(root, path, request) {
+          return ignoreRequestRef.current === request
+            && latestRef.current.rootIdentity === root
+            && latestRef.current.files.some((file) => file.path === path)
+        }
+
+        async function inspectIgnore(menu) {
+          const request = ++ignoreRequestRef.current
+          const root = rootIdentity
+          setInspectingPath(menu.path)
+          try {
+            const result = await onInspectIgnore(menu.path)
+            if (!stillCurrent(root, menu.path, request) || result === null || result === undefined) return
+            if (result.tracked === true) {
+              setDiscard(null)
+              setIgnore({ path: menu.path, group: menu.group, root, returnFocus: menu.returnFocus })
+            } else if (result.tracked === false) {
+              await onIgnore(menu.path, false)
+            }
+          } finally {
+            if (ignoreRequestRef.current === request) setInspectingPath(null)
+          }
+        }
+
+        async function runIgnore(stopTracking) {
+          if (ignore === null) return
+          const target = ignore
+          const request = ignoreRequestRef.current
+          const result = await onIgnore(target.path, stopTracking)
+          if (result?.ok !== true || ignoreRequestRef.current !== request || latestRef.current.rootIdentity !== target.root) return
+          setIgnore((previous) => previous === target ? null : previous)
+          if (target.returnFocus?.isConnected !== false) target.returnFocus?.focus()
+          else listRef.current?.focus()
+        }
+
+        useEffect(() => {
+          ignoreRequestRef.current += 1
+          setContextMenu(null)
+          setIgnore(null)
+          setInspectingPath(null)
+          return () => { ignoreRequestRef.current += 1 }
+        }, [rootIdentity])
+
+        useEffect(() => {
+          if (contextMenu !== null && !files.some((file) => file.path === contextMenu.path)) setContextMenu(null)
+          if (ignore !== null && !files.some((file) => file.path === ignore.path)) setIgnore(null)
+          if (inspectingPath !== null && !files.some((file) => file.path === inspectingPath)) {
+            ignoreRequestRef.current += 1
+            setInspectingPath(null)
+          }
+        }, [files, contextMenu, ignore, inspectingPath])
 
         /**
          * 确认后执行退回：动作由 Panel 做（它负责请求与刷新），这里只收起确认。
@@ -8343,6 +8782,24 @@ window.__ModuleLoader__.load({
           setDiscard(null)
         }, [discard, files])
 
+        function openContextMenu(event, row, group, index, keyboard) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (row.kind !== 'file' || typeof onInspectIgnore !== 'function' || typeof onIgnore !== 'function') return
+          const element = rowRefs.current[index]
+          if (element === null || element === undefined) return
+          const rect = element.getBoundingClientRect()
+          focusRow(index)
+          setContextMenu({
+            path: row.path,
+            group: group.key,
+            returnFocus: element,
+            keyboard,
+            anchorRect: keyboard ? rect : { left: event.clientX, top: event.clientY, bottom: event.clientY },
+            disabled: row.path.split('/').at(-1) === '.gitignore' || pendingPath === row.path || inspectingPath === row.path
+          })
+        }
+
         /* ------------------------------ 渲染 ------------------------------ */
 
         function renderRow(group, row, index) {
@@ -8409,7 +8866,7 @@ window.__ModuleLoader__.load({
           // 「退回」是不可恢复的操作，所以它先展开一行确认（与分支删除同一套做法）。
           const action = rowActionOf(group.key)
           const discardKind = rowDiscardKind(entry, group.key)
-          const busy = pendingPath !== null && pendingPath === row.path
+          const busy = (pendingPath !== null && pendingPath === row.path) || inspectingPath === row.path
           const buttons = []
           if (discardKind !== null) {
             buttons.push(h('button', {
@@ -8425,6 +8882,7 @@ window.__ModuleLoader__.load({
               onClick: (event) => {
                 event.preventDefault()
                 event.stopPropagation()
+                setIgnore(null)
                 setDiscard({ path: row.path, kind: discardKind })
               }
             }, h(Icon, { name: 'discard', size: 14 })))
@@ -8447,6 +8905,37 @@ window.__ModuleLoader__.load({
             }, h(Icon, { name: action === 'stage' ? 'plus' : 'minus', size: 14 })))
           }
           const actionArea = buttons.length === 0 ? null : h('div', { className: 'dgp-row-actions' }, buttons)
+          const ignoreConfirming = ignore !== null && ignore.root === rootIdentity && ignore.path === row.path && ignore.group === group.key
+          const ignoreArea = ignoreConfirming ? h('div', {
+            className: 'dgp-row-confirm',
+            'data-dgp-ignore-confirm': row.path,
+            onKeyDown: (event) => {
+              event.stopPropagation()
+              if (event.key === 'Escape') {
+                event.preventDefault()
+                setIgnore(null)
+                rowRefs.current[index]?.focus()
+              }
+            }
+          },
+          h('div', { className: 'dgp-row-confirm-text' },
+            h('strong', null, t('ignore.title', { path: row.path })),
+            h('div', null, t('ignore.trackedHint')),
+            h('div', null, t('ignore.keepHistoryHint'))),
+          h('div', { className: 'dgp-row-confirm-actions' },
+            h('button', {
+              type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'ghost',
+              disabled: busy, 'data-dgp-ignore-cancel': 'true', ref: ignoreCancelRef,
+              onClick: () => { setIgnore(null); rowRefs.current[index]?.focus() }
+            }, t('action.cancel')),
+            h('button', {
+              type: 'button', className: 'dgp-btn', 'data-size': 'sm', disabled: busy,
+              'data-dgp-ignore-run': 'rule', onClick: () => runIgnore(false)
+            }, t('ignore.onlyRule')),
+            h('button', {
+              type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'danger', disabled: busy,
+              'data-dgp-ignore-run': 'stop-tracking', onClick: () => runIgnore(true)
+            }, t('ignore.stopTracking')))) : null
           const confirming = discard !== null && discard.path === row.path
           const confirmArea = confirming
             ? h('div', {
@@ -8488,6 +8977,19 @@ window.__ModuleLoader__.load({
               ...common,
               'data-kind': 'file',
               'data-dgp-entry': 'file',
+              'aria-haspopup': typeof onInspectIgnore === 'function' ? 'menu' : undefined,
+              'aria-expanded': contextMenu?.path === row.path && contextMenu?.group === group.key ? 'true' : undefined,
+              title: t('row.openInFilesHint', { path: row.path }),
+              onContextMenu: (event) => openContextMenu(event, row, group, index, false),
+              onDoubleClick: () => onOpenFile(row.path),
+              onKeyDown: (event) => {
+                if (event.key === 'Enter' && event.shiftKey) {
+                  event.preventDefault()
+                  onOpenFile(row.path)
+                } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+                  openContextMenu(event, row, group, index, true)
+                }
+              },
               onClick: () => {
                 focusRow(index)
                 activateRow({ group: group.key, row })
@@ -8498,7 +9000,8 @@ window.__ModuleLoader__.load({
             parent === '' ? null : h('span', { className: 'dgp-sub dgp-oneline' }, parent),
             counts.length === 0 ? null : h('span', { className: 'dgp-meta' }, counts)),
             actionArea),
-          confirmArea)
+          confirmArea,
+          ignoreArea)
         }
 
         function renderGroup(group) {
@@ -8548,13 +9051,30 @@ window.__ModuleLoader__.load({
 
         const container = (children) => h('div', {
           className: 'dgp-list',
+          ref: listRef,
           role: 'tree',
           tabIndex: 0,
           'aria-label': t('mode.changes'),
           'data-dgp-list': 'changes',
           'data-view': view,
-          onKeyDown: handleKeyDown
-        }, children)
+          onKeyDown: (event) => {
+            if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+              const item = flatRows[cursor]
+              if (item?.row.kind === 'file') openContextMenu(event, item.row, { key: item.group }, item.index, true)
+              return
+            }
+            handleKeyDown(event)
+          }
+        }, children,
+        contextMenu === null ? null : h(FileContextMenu, {
+          anchorRect: contextMenu.anchorRect,
+          returnFocus: contextMenu.returnFocus,
+          keyboard: contextMenu.keyboard,
+          disabled: contextMenu.disabled || pendingPath === contextMenu.path || inspectingPath === contextMenu.path,
+          onClose: () => setContextMenu(null),
+          onIgnore: () => inspectIgnore(contextMenu),
+          t
+        }))
 
         /* --- 没有 status：加载 / 空仓库 --- */
         if (status === null) {
@@ -8707,6 +9227,63 @@ window.__ModuleLoader__.load({
       }
 
       Object.assign(exports, { useTreeCursor });
+
+    });
+    __define("./ui/FileContextMenu.js", (exports, module) => {
+      /** File-only context menu, using the existing popup's Electron-compatible placement. */
+      const { h, useLayoutEffect, useRef } = __m("./platform.js");
+      const { PopupMenu, MenuItem } = __m("./ui/Menu.js");
+
+      function FileContextMenu({ anchorRect, returnFocus, keyboard = false, disabled = false, onClose, onIgnore, t }) {
+        const rootRef = useRef(null)
+        const close = () => {
+          // The row may have disappeared after an RPC refresh.
+          if (returnFocus !== null && returnFocus !== undefined && returnFocus.isConnected !== false) returnFocus.focus()
+          onClose()
+        }
+        const focusItem = () => {
+          const item = rootRef.current?.querySelector?.('[role="menuitem"]:not(:disabled)')
+          if (item !== null && item !== undefined) item.focus()
+          else rootRef.current?.focus()
+        }
+
+        useLayoutEffect(() => {
+          // A context menu has no separate trigger. Enter it immediately so arrows and
+          // Tab cannot leak to the file tree even after a pointer open.
+          rootRef.current?.querySelector?.('[role="menu"]')?.setAttribute('aria-label', t('ignore.menu'))
+          focusItem()
+        }, [keyboard, t])
+
+        function onKeyDown(event) {
+          // This popup lives inside the tree DOM: no menu key may operate the tree cursor.
+          event.stopPropagation()
+          if (event.key === 'Escape') {
+            event.preventDefault()
+            close()
+          } else if (event.key === 'Tab') {
+            // Focus the owning row before the native Tab traversal; do not trap Tab.
+            close()
+          } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+            event.preventDefault()
+            focusItem()
+          }
+        }
+
+        return h('div', {
+          ref: rootRef,
+          tabIndex: -1,
+          onKeyDown,
+          onContextMenu: (event) => { event.preventDefault(); event.stopPropagation() }
+        }, h(PopupMenu, { open: true, anchorRect, onClose: close },
+          h(MenuItem, {
+            label: t('ignore.menu'),
+            dataKey: 'ignore',
+            disabled,
+            onClick: () => { close(); onIgnore() }
+          })))
+      }
+
+      Object.assign(exports, { FileContextMenu });
 
     });
     __define("./util/changes.js", (exports, module) => {
@@ -9021,6 +9598,7 @@ window.__ModuleLoader__.load({
           status.repoRoot,
           status.branch,
           status.head,
+          status.inProgress ?? '',
           status.detached === true ? 'detached' : 'attached',
           status.ahead,
           status.behind,
@@ -9074,7 +9652,8 @@ window.__ModuleLoader__.load({
       const { useTreeCursor } = __m("./ui/useTreeCursor.js");
       const { basename, matchesFilter, parentChain } = __m("./util/paths.js");
       const { childPath, orderTreeEntries } = __m("./util/changes.js");
-      const { describeError } = __m("./api.js");
+      const { describeError, revealFile } = __m("./api.js");
+      const { PopupMenu, MenuItem } = __m("./ui/Menu.js");
       const { EmptyState, InlineNote } = __m("./components/States.js");
 
       function FileTree(props) {
@@ -9086,12 +9665,14 @@ window.__ModuleLoader__.load({
         const levelsRef = useRef(new Map())
         /** relPath -> AbortController */
         const controllersRef = useRef(new Map())
-        /** 根切换 / 刷新的世代号：晚到的响应据此丢弃。 */
-        const generationRef = useRef(0)
-        const previousRootRef = useRef(rootPath)
-
+        const [菜单, 设置菜单] = useState(null)
+        const [打开错误, 设置打开错误] = useState(null)
+        const 打开控制器 = useRef(null)
+        const 错误节点 = useRef(null)
+        useEffect(() => { if (打开错误 !== null) 错误节点.current?.scrollIntoView({ block: 'nearest' }) }, [打开错误])
+        useEffect(() => () => 打开控制器.current?.abort(), [rootPath])
         const [tick, setTick] = useState(0)
-        const [expanded, setExpanded] = useState(() => new Set())
+        const [expanded, setExpanded] = useState(() => new Set(parentChain(selectedPath)))
 
         const bump = () => setTick((value) => value + 1)
 
@@ -9110,12 +9691,11 @@ window.__ModuleLoader__.load({
 
           const controller = new AbortController()
           controllersRef.current.set(key, controller)
-          const generation = generationRef.current
           levelsRef.current.set(key, { status: 'loading', entries: [], truncated: false, message: null })
           bump()
 
           loadDir(key, controller.signal).then((result) => {
-            if (generation !== generationRef.current) return
+            if (controller.signal.aborted) return
             levelsRef.current.set(key, {
               status: 'ok',
               entries: result.entries,
@@ -9125,7 +9705,7 @@ window.__ModuleLoader__.load({
             controllersRef.current.delete(key)
             bump()
           }, (error) => {
-            if (generation !== generationRef.current) return
+            if (controller.signal.aborted) return
             levelsRef.current.set(key, {
               status: 'failed',
               entries: [],
@@ -9139,52 +9719,22 @@ window.__ModuleLoader__.load({
 
         /* ------------------------------ 副作用 ------------------------------ */
 
-        // 根变化：清缓存、清展开状态、重读根目录；手动刷新（同一根）：保留展开状态重读。
-        // 卸载时同样 abort 掉全部在途请求。
+        // Panel 按根挂载文件树。刷新保留展开状态，卸载取消所有在途请求。
         useEffect(() => {
-          generationRef.current += 1
-          abortAll()
+          if (!hasRoot) return undefined
           levelsRef.current.clear()
-
-          const rootChanged = previousRootRef.current !== rootPath
-          previousRootRef.current = rootPath
-
-          if (rootChanged) {
-            setExpanded(new Set())
-            if (hasRoot) request('')
-            else setTick((value) => value + 1)
-            return abortAll
-          }
           request('')
           for (const dirPath of expanded) request(dirPath)
           return abortAll
-          // eslint-disable-next-line -- 只跟随根与手动刷新序号
         }, [rootPath, reloadNonce])
 
-        // 任何「已展开但还没缓存」的目录都在渲染后补一次请求（展开、自动展开、临时失败重试都走这里）。
+        // 手动展开的目录跟首次定位一样，复用同一份目录缓存。
         useEffect(() => {
           if (!hasRoot) return
           for (const dirPath of expanded) {
-            if (dirPath === '') continue
             if (!levelsRef.current.has(dirPath)) request(dirPath)
           }
-        }, [expanded, tick, hasRoot])
-
-        // 外部改 selectedPath 时，把它的祖先链展开（缺失的层级由上面的副作用加载）。
-        useEffect(() => {
-          if (!hasRoot || selectedPath === null) return
-          const ancestors = parentChain(selectedPath)
-          if (ancestors.length === 0) return
-          setExpanded((previous) => {
-            let next = null
-            for (const dirPath of ancestors) {
-              if (previous.has(dirPath)) continue
-              if (next === null) next = new Set(previous)
-              next.add(dirPath)
-            }
-            return next === null ? previous : next
-          })
-        }, [rootPath, selectedPath, hasRoot])
+        }, [expanded, hasRoot])
 
         /* ------------------------------ 行模型 ------------------------------ */
 
@@ -9294,6 +9844,45 @@ window.__ModuleLoader__.load({
           if (index >= 0) focusRow(index)
         }, [selectedPath, cursorRows])
 
+        function 关闭菜单(恢复焦点 = true) {
+          if (恢复焦点 && 菜单?.元素?.isConnected !== false) 菜单?.元素?.focus()
+          设置菜单(null)
+        }
+
+        function 打开菜单(event, row, index, 键盘 = false) {
+          event.preventDefault()
+          event.stopPropagation()
+          if (row.other) return
+          focusRow(index)
+          const 元素 = rowRefs.current[index]
+          const 矩形 = 键盘 ? 元素.getBoundingClientRect() : { left: event.clientX, top: event.clientY, bottom: event.clientY }
+          设置菜单({ row, 元素, 矩形 })
+        }
+
+        function 行菜单事件(row, index) {
+          return {
+            onContextMenu: (event) => 打开菜单(event, row, index, event.clientX === 0 && event.clientY === 0),
+            onKeyDown: (event) => {
+              if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) 打开菜单(event, row, index, true)
+            },
+            'aria-haspopup': row.other ? undefined : 'menu'
+          }
+        }
+
+        async function 在资源管理器中打开() {
+          const 目标 = 菜单.row
+          关闭菜单()
+          设置打开错误(null)
+          打开控制器.current?.abort()
+          const 控制器 = new AbortController()
+          打开控制器.current = 控制器
+          try {
+            await revealFile({ rootPath, path: 目标.path }, { signal: 控制器.signal })
+          } catch (错误) {
+            if (!控制器.signal.aborted) 设置打开错误(describeError(错误, t))
+          }
+        }
+
         /* ------------------------------ 渲染 ------------------------------ */
 
         function renderRow(row) {
@@ -9325,6 +9914,7 @@ window.__ModuleLoader__.load({
               type: 'button',
               className: 'dgp-row',
               style: { '--dgp-depth': depth },
+              ...行菜单事件(row, index),
               'data-kind': 'dir',
               'data-dgp-entry': 'dir',
               'data-dgp-path': row.path,
@@ -9360,6 +9950,7 @@ window.__ModuleLoader__.load({
             type: 'button',
             className: 'dgp-row',
             style: { '--dgp-depth': depth },
+            ...行菜单事件(row, index),
             'data-kind': 'file',
             'data-dgp-entry': 'file',
             'data-dgp-path': row.path,
@@ -9391,7 +9982,7 @@ window.__ModuleLoader__.load({
           tabIndex: 0,
           'aria-label': t('mode.files'),
           'data-dgp-list': 'files',
-          onKeyDown: handleKeyDown
+          onKeyDown: (event) => { if (菜单 === null) handleKeyDown(event) }
         }, children)
 
         if (!hasRoot) {
@@ -9416,6 +10007,15 @@ window.__ModuleLoader__.load({
         }
 
         return container([
+          打开错误 === null ? null : h('div', { key: 'open-error', ref: 错误节点, role: 'alert' }, h(InlineNote, { tone: 'error' }, 打开错误)),
+          菜单 === null ? null : h(PopupMenu, {
+            key: 'file-menu', open: true, context: true, anchorRect: 菜单.矩形,
+            label: 菜单.row.name, onClose: 关闭菜单
+          }, h(MenuItem, {
+            dataKey: 'reveal', icon: 'folder-open',
+            label: t(菜单.row.kind === 'dir' ? 'file.openDirectory' : 'file.reveal'),
+            onClick: 在资源管理器中打开
+          })),
           filterNote === null ? null : h(InlineNote, { key: 'filter-note', tone: 'info' }, filterNote),
           h('ul', { key: 'level', className: 'dgp-level', role: 'none' }, rows.map((row) => renderRow(row)))
         ])
@@ -9762,8 +10362,8 @@ window.__ModuleLoader__.load({
           } else if (hunks.length === 0) {
             const renamed = entry !== null && entry.oldPath !== null && entry.oldPath !== undefined
             let title = t('viewer.noChanges')
-            if (renamed) title = t('viewer.renameOnly')
-            else if (diff.newFile === true) title = t('viewer.newFile')
+            if (diff.newFile === true) title = t('viewer.newEmptyFile')
+            else if (renamed) title = t('viewer.renameOnly')
             bodyNode = h(EmptyState, {
               icon: stateIcon(diff.newFile === true ? 'plus' : 'file-diff'),
               title,
@@ -10568,6 +11168,273 @@ window.__ModuleLoader__.load({
       Object.assign(exports, { formatClock, formatDateTime });
 
     });
+    __define("./components/MediaPreview.js", (exports, module) => {
+      const { h, useEffect, useState } = __m("./platform.js");
+      const { readPreview, describeError } = __m("./api.js");
+      const { EmptyState, ErrorState, LoadingState } = __m("./components/States.js");
+      const { PdfPreview } = __m("./components/PdfPreview.js");
+
+      const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp', 'image/x-icon', 'image/vnd.microsoft.icon', 'image/avif'])
+
+      function mediaKind(path) {
+        if (/\.pdf$/i.test(path ?? '')) return 'pdf'
+        if (/\.(?:png|jpe?g|gif|webp|bmp|ico|avif)$/i.test(path ?? '')) return 'image'
+        return null
+      }
+
+      function makeBlob(record) {
+        if (record?.kind !== 'image' && record?.kind !== 'pdf') return null
+        if (record.kind === 'pdf' ? record.mime !== 'application/pdf' : !IMAGE_TYPES.has(record.mime)) return null
+        if (typeof record.base64 !== 'string') return null
+        const bytes = typeof Uint8Array.fromBase64 === 'function'
+          ? Uint8Array.fromBase64(record.base64)
+          : Uint8Array.from(atob(record.base64), (byte) => byte.charCodeAt(0))
+        return new Blob([bytes], { type: record.mime })
+      }
+
+      function displaySize(size) {
+        if (!Number.isFinite(size)) return ''
+        if (size < 1024) return size + ' B'
+        if (size < 1024 * 1024) return (size / 1024).toFixed(1) + ' KiB'
+        return (size / (1024 * 1024)).toFixed(1) + ' MiB'
+      }
+
+      function Button({ onClick, pressed, children }) {
+        return h('button', { type: 'button', className: 'dgp-btn', 'data-variant': 'ghost', 'data-size': 'sm', 'aria-pressed': pressed, onClick }, children)
+      }
+
+      function MediaSide({ record, label, path, original, t }) {
+        const [asset, setAsset] = useState(null)
+        const url = asset?.url ?? null
+        const [failed, setFailed] = useState(false)
+        const [dimensions, setDimensions] = useState('')
+        useEffect(() => {
+          if (record?.kind !== 'image' && record?.kind !== 'pdf') return undefined
+          let created
+          try {
+            const blob = makeBlob(record)
+            if (blob === null) { setFailed(true); return undefined }
+            created = URL.createObjectURL(blob)
+            setAsset({ blob, url: created })
+          } catch {
+            setFailed(true)
+            return undefined
+          }
+          return () => URL.revokeObjectURL(created)
+        }, [record])
+
+        const size = displaySize(record?.size)
+        const isPdf = record?.kind === 'pdf'
+        const filename = path.split('/').pop()
+        let errorKey
+        if (record === null) errorKey = 'media.absent'
+        else if (record.kind === 'oversized') errorKey = 'media.oversized'
+        else if (record.kind === 'unsupported') errorKey = 'media.unsupported'
+        else if (record.kind === 'error') errorKey = 'media.failed'
+        else if (failed) errorKey = 'media.decodeFailed'
+        const heading = h('div', { className: 'dgp-media-caption' },
+          h('span', { className: 'dgp-oneline' }, label),
+          h('span', { className: 'dgp-media-data' }, [dimensions, size].filter(Boolean).join(' · ')),
+          url === null ? null : h('a', { className: 'dgp-btn', 'data-variant': 'ghost', 'data-size': 'sm', href: url, download: filename }, t('media.download')))
+        let body
+        if (errorKey !== undefined) body = h(EmptyState, { icon: 'file', title: t(errorKey) })
+        else if (url === null) body = h(LoadingState, { t })
+        else if (isPdf) body = h(PdfPreview, { blob: asset.blob, filename, t })
+        else body = h('div', { className: 'dgp-media-image-wrap', 'data-original': original, tabIndex: original ? 0 : undefined, role: original ? 'region' : undefined, 'aria-label': original ? label : undefined },
+          dimensions === '' ? h(LoadingState, { t }) : null,
+          h('img', { src: url, alt: filename, hidden: dimensions === '', decoding: 'async', onError: () => setFailed(true), onLoad: (event) => {
+            const { naturalWidth, naturalHeight } = event.currentTarget
+            setDimensions(naturalWidth + ' × ' + naturalHeight)
+          } }))
+        return h('section', { className: 'dgp-media-side', 'aria-label': label }, heading, body)
+      }
+
+      function MediaContent({ result, path, oldPath, scope, t }) {
+        const [original, setOriginal] = useState(false)
+        const [selected, setSelected] = useState('after')
+        const comparison = scope === 'staged' || scope === 'unstaged'
+        const hasPdf = result.before?.kind === 'pdf' || result.after?.kind === 'pdf'
+        const hasImage = result.before?.kind === 'image' || result.after?.kind === 'image'
+        const beforeLabel = t(scope === 'staged' ? 'media.head' : 'media.index')
+        const afterLabel = t(scope === 'staged' ? 'media.index' : 'media.working')
+        // PDFs keep one active renderer. Images default to side-by-side on wide panes.
+        const switchable = comparison && result.before !== null && result.after !== null
+        const active = result.after === null ? 'before' : result.before === null ? 'after' : selected
+        const showBefore = comparison && (hasPdf ? active === 'before' : result.before !== null || result.after === null)
+        const showAfter = !comparison || (hasPdf ? active === 'after' : result.after !== null)
+        const both = showBefore && showAfter
+        const tools = (switchable || hasImage) ? h('div', { className: 'dgp-media-tools', 'data-image-compare': both },
+          switchable ? h('div', { className: 'dgp-media-versions', role: 'group', 'aria-label': t('media.versions') },
+            h(Button, { pressed: active === 'before', onClick: () => setSelected('before') }, beforeLabel),
+            h(Button, { pressed: active === 'after', onClick: () => setSelected('after') }, afterLabel)) : null,
+          hasImage ? h(Button, { pressed: original, onClick: () => setOriginal((value) => !value) }, t('media.originalSize')) : null) : null
+        const missing = comparison && (result.before === null) !== (result.after === null)
+          ? t('media.absentVersion', { version: result.before === null ? beforeLabel : afterLabel }) : null
+        return h('div', { className: 'dgp-media-body dgp-media-container' }, tools,
+          missing === null ? null : h('p', { className: 'dgp-note' }, missing),
+          h('div', { className: 'dgp-media-sides', 'data-compare': both, 'data-active': active },
+            showBefore ? h(MediaSide, { key: 'before', record: result.before, label: beforeLabel, path: oldPath ?? path, original, t }) : null,
+            showAfter ? h(MediaSide, { key: 'after', record: result.after, label: afterLabel, path, original, t }) : null))
+      }
+
+      function MediaPreview({ rootPath, path, oldPath, scope, revision, t }) {
+        const [attempt, setAttempt] = useState(0)
+        const [state, setState] = useState(null)
+        const requestKey = JSON.stringify([rootPath, path, oldPath, scope, revision, attempt])
+        useEffect(() => {
+          const controller = new AbortController()
+          readPreview({ rootPath, path, scope, ...(oldPath == null ? {} : { oldPath }) }, { signal: controller.signal }).then(
+            (result) => { if (!controller.signal.aborted) setState({ requestKey, result }) },
+            (error) => { if (!controller.signal.aborted) setState({ requestKey, error }) })
+          return () => controller.abort()
+        }, [requestKey])
+        const current = state?.requestKey === requestKey ? state : null
+        const title = oldPath == null ? path : oldPath + ' → ' + path
+        return h('div', { className: 'dgp-viewer', 'data-dgp-path': path },
+          h('div', { className: 'dgp-viewer-head' },
+            h('div', { className: 'dgp-viewer-title', title }, title),
+            h('div', { className: 'dgp-viewer-actions' }, h(Button, { onClick: () => setAttempt((value) => value + 1) }, t('action.retry')))),
+          current === null ? h(LoadingState, { label: t('media.loading'), t })
+            : current.error !== undefined ? h(ErrorState, { message: describeError(current.error, t), onRetry: () => setAttempt((value) => value + 1), t })
+              : h(MediaContent, { key: requestKey, result: current.result, path, oldPath, scope, t }))
+      }
+
+      Object.assign(exports, { mediaKind, MediaPreview });
+
+    });
+    __define("./components/PdfPreview.js", (exports, module) => {
+      const { h, useEffect, useRef, useState } = __m("./platform.js");
+      const { Icon } = __m("./ui/Icon.js");
+      const { EmptyState, LoadingState } = __m("./components/States.js");
+
+      const ASSET_ROOT = '/api/dsh-git/preview/'
+      const MAX_CANVAS_PIXELS = 8_000_000
+      const MAX_CANVAS_EDGE = 8192
+      const ZOOM_LEVELS = [0, 0.75, 1, 1.25, 1.5, 2, 3]
+
+      function PdfButton({ icon, label, disabled, onClick }) {
+        return h('button', { type: 'button', className: 'dgp-btn', 'data-variant': 'ghost', 'data-size': 'sm', 'aria-label': label, title: label, disabled, onClick },
+          h(Icon, { name: icon, size: 14 }))
+      }
+
+      function PdfPreview({ blob, filename, t }) {
+        const [document, setDocument] = useState(null)
+        const [failure, setFailure] = useState(null)
+        const [page, setPage] = useState(1)
+        const [zoom, setZoom] = useState(0)
+        const [width, setWidth] = useState(0)
+        const [painted, setPainted] = useState(null)
+        const [failedPaint, setFailedPaint] = useState(null)
+        const area = useRef(null)
+        const canvas = useRef(null)
+
+        useEffect(() => {
+          let active = true
+          let task
+          let ended = false
+          const destroy = () => {
+            if (task === undefined || ended) return
+            ended = true
+            void task.destroy().catch(() => {})
+          }
+          async function load() {
+            try {
+              const engine = await import(ASSET_ROOT + 'pdf.mjs')
+              if (!active) return
+              const assets = new URL(ASSET_ROOT, globalThis.location.href)
+              engine.GlobalWorkerOptions.workerSrc = new URL('pdf.worker.mjs', assets).href
+              const data = new Uint8Array(await blob.arrayBuffer())
+              if (!active) return
+              task = engine.getDocument({
+                data,
+                cMapUrl: new URL('cmaps/', assets).href,
+                standardFontDataUrl: new URL('standard_fonts/', assets).href,
+                wasmUrl: new URL('wasm/', assets).href,
+                iccUrl: new URL('iccs/', assets).href,
+                canvasMaxAreaInBytes: MAX_CANVAS_PIXELS * 4,
+                isEvalSupported: false,
+                enableXfa: false
+              })
+              task.onPassword = () => {
+                if (active) setFailure('media.pdfPassword')
+                destroy()
+              }
+              const pdf = await task.promise
+              if (active && !ended) setDocument(pdf)
+            } catch {
+              if (active && !ended) { setFailure('media.pdfFailed'); destroy() }
+            }
+          }
+          void load()
+          return () => { active = false; destroy() }
+        }, [blob])
+
+        useEffect(() => {
+          const node = area.current
+          const observer = new ResizeObserver(([entry]) => setWidth(Math.floor(entry.contentRect.width)))
+          observer.observe(node)
+          return () => observer.disconnect()
+        }, [])
+
+        const activeWidth = zoom === 0 ? width : 0
+        const renderKey = page + ':' + zoom + ':' + activeWidth
+        useEffect(() => {
+          if (document === null || (zoom === 0 && activeWidth <= 0)) return undefined
+          const node = canvas.current
+          let active = true
+          let renderTask
+          let pdfPage
+          async function draw() {
+            try {
+              pdfPage = await document.getPage(page)
+              if (!active) return
+              const unit = pdfPage.getViewport({ scale: 1 })
+              const cssScale = zoom === 0 ? activeWidth / unit.width : zoom * 96 / 72
+              const cssWidth = Math.max(1, Math.floor(unit.width * cssScale))
+              const cssHeight = Math.max(1, Math.floor(unit.height * cssScale))
+              if (!Number.isFinite(cssWidth * cssHeight)) throw new Error('Invalid PDF page dimensions')
+              const ratio = Math.min(globalThis.devicePixelRatio || 1, 2,
+                MAX_CANVAS_EDGE / Math.max(cssWidth, cssHeight), Math.sqrt(MAX_CANVAS_PIXELS / (cssWidth * cssHeight)))
+              const viewport = pdfPage.getViewport({ scale: cssScale * ratio })
+              node.width = Math.max(1, Math.floor(viewport.width))
+              node.height = Math.max(1, Math.floor(viewport.height))
+              node.style.width = cssWidth + 'px'
+              node.style.height = cssHeight + 'px'
+              renderTask = pdfPage.render({ canvas: node, viewport })
+              await renderTask.promise
+              if (active) setPainted(renderKey)
+            } catch {
+              if (active) setFailedPaint(renderKey)
+            } finally {
+              // Release operator/image buffers from this page; the loading task owns the document.
+              pdfPage?.cleanup()
+            }
+          }
+          void draw()
+          return () => { active = false; renderTask?.cancel() }
+        }, [document, page, zoom, activeWidth])
+
+        const count = document?.numPages ?? 0
+        const pageLabel = t('media.pdfPage', { page, count })
+        const error = failure ?? (failedPaint === renderKey ? 'media.pdfFailed' : null)
+        const ready = !error && painted === renderKey
+        return h('div', { className: 'dgp-media-body' },
+          document === null ? null : h('div', { className: 'dgp-media-tools' },
+            h(PdfButton, { icon: 'chevron-left', label: t('media.pdfPrevious'), disabled: page <= 1, onClick: () => setPage((value) => Math.max(1, value - 1)) }),
+            h('span', { className: 'dgp-pdf-page', role: 'status' }, pageLabel),
+            h(PdfButton, { icon: 'chevron-right', label: t('media.pdfNext'), disabled: page >= count, onClick: () => setPage((value) => Math.min(count, value + 1)) }),
+            h('select', { className: 'dgp-pdf-zoom', value: zoom, 'aria-label': t('media.pdfZoom'), onChange: (event) => setZoom(Number(event.currentTarget.value)) },
+              ZOOM_LEVELS.map((level) => h('option', { key: level, value: level }, level === 0 ? t('media.pdfFit') : Math.round(level * 100) + '%')))),
+          h('div', { className: 'dgp-pdf-scroll', tabIndex: 0, role: 'region', 'aria-label': filename },
+            h('div', { className: 'dgp-pdf-area', ref: area },
+              error ? h(EmptyState, { icon: 'file', title: t(error) }) : ready ? null : h(LoadingState, { t }),
+              h('canvas', { key: renderKey, ref: canvas, hidden: !ready, role: 'img', 'aria-label': filename + ' · ' + pageLabel }),
+              ready ? h('p', { className: 'dgp-note' }, t('media.pdfAccessibilityNote')) : null)))
+      }
+
+      Object.assign(exports, { PdfPreview });
+
+    });
     __define("./components/CommitBox.js", (exports, module) => {
       /**
        * src/components/CommitBox.js —— 变更列表顶部的提交框
@@ -10606,6 +11473,7 @@ window.__ModuleLoader__.load({
           message,
           stagedCount,
           changeCount,
+          mergePending,
           busy,
           generating,
           elapsedMs,
@@ -10622,7 +11490,7 @@ window.__ModuleLoader__.load({
         useAutoGrow(inputRef, message, { min: COMMIT_INPUT_MIN_HEIGHT, max: COMMIT_INPUT_MAX_HEIGHT })
 
         const hasMessage = message.trim() !== ''
-        const hasChanges = changeCount > 0
+        const hasChanges = changeCount > 0 || mergePending === true
         // 有改动 + 有说明就能提交：没有暂存时，提交会先把全部改动暂存（smart commit）
         const canCommit = hasMessage && hasChanges && busy !== true && generating !== true
         // 说明为空时不渲染提交按钮：用户还没东西可提交，不要给一个永远点不动的图标。
@@ -10644,6 +11512,9 @@ window.__ModuleLoader__.load({
         } else if (busy) {
           statusKind = 'busy'
           statusText = t('commit.submitting')
+        } else if (mergePending === true) {
+          statusKind = 'hint'
+          statusText = t('commit.hintMerge')
         } else if (!hasChanges) {
           statusKind = 'hint'
           statusText = t('commit.hintNoChanges')
@@ -10699,9 +11570,9 @@ window.__ModuleLoader__.load({
                   'data-dgp-commit': 'submit',
                   disabled: canCommit !== true,
                   title: canCommit
-                    ? t('commit.submit')
+                    ? t(mergePending === true ? 'commit.completeMerge' : 'commit.submit')
                     : (busy ? t('commit.submitting') : (generating ? t('commit.generating') : t('commit.hintNoChanges'))),
-                  'aria-label': t('commit.submit'),
+                  'aria-label': t(mergePending === true ? 'commit.completeMerge' : 'commit.submit'),
                   onClick: () => {
                     onCommit()
                   }
@@ -10945,58 +11816,32 @@ window.__ModuleLoader__.load({
 
     });
     __define("./components/PushHint.js", (exports, module) => {
-      /**
-       * src/components/PushHint.js —— 「本地分支与远端不同步」时的提示条
-       *
-       * 由宿主 `status.sync.state` 驱动，只有两种形态，对应两种完全不同的下一步：
-       *   · never-pushed / ahead → 该推送：说明 + 命令 + 「推送到远端」按钮
-       *   · remote-deleted       → 远端分支已被删除（PR 合并后删分支是常态）：
-       *                            **不能**再普通推送（那会把已合并的分支重新建出来），
-       *                            只能「收尾」：取远程更新 → 切回默认分支 → 删除这条本地分支
-       *
-       * behind / diverged 不在这里处理：那是「该拉取 / 处理分叉」，不是推送问题。
-       */
+      /** 分支日常操作只有「同步」；远端已删除的分支仍单独收尾，避免重建。 */
       const { h } = __m("./platform.js");
 
       function PushHint(props) {
-        const { branch, sync, t, onPush, onCleanup, busy, error } = props
+        const { branch, sync, t, onSync, onCleanup, busy, error } = props
         const deleted = sync.state === 'remote-deleted'
 
-        const body = deleted
-          ? h('div', { className: 'dgp-push-hint-action' },
-            h('button', {
-              type: 'button',
-              className: 'dgp-btn',
-              'data-size': 'sm',
-              'data-variant': 'primary',
-              'data-dgp-cleanup-run': 'true',
-              disabled: busy === true,
-              onClick: () => onCleanup()
-            }, t(busy === true ? 'sync.cleaning' : 'sync.cleanupRun')))
-          : h('div', { className: 'dgp-push-hint-action' },
-            h('code', { className: 'dgp-command', 'data-dgp-push-command': 'true' }, t('sync.pushCommand', { branch })),
-            h('button', {
-              type: 'button',
-              className: 'dgp-btn',
-              'data-size': 'sm',
-              'data-variant': 'primary',
-              'data-dgp-push-run': 'true',
-              disabled: busy === true,
-              onClick: () => onPush()
-            }, t(busy === true ? 'sync.pushing' : 'sync.pushRun')))
-
-        return h('div', { className: 'dgp-push-hint', 'data-dgp-sync': sync.state },
+        return h('div', { className: 'dgp-push-hint', 'data-dgp-sync': sync.state, 'aria-busy': busy === true },
           h('p', { className: 'dgp-push-hint-title' },
-            deleted
-              ? t('sync.deletedTitle', { branch })
-              : (sync.state === 'ahead' ? t('sync.aheadTitle', { count: sync.ahead }) : t('sync.neverTitle'))),
-          h('p', { className: 'dgp-push-hint-why' }, deleted ? t('sync.deletedWhy') : t('sync.pushWhy')),
-          body,
-          h('p', { className: 'dgp-push-hint-after' }, deleted ? t('sync.deletedAfter') : t('sync.pushAfter')),
+            deleted ? t('sync.deletedTitle', { branch })
+              : sync.state === 'never-pushed' ? t('sync.neverTitle')
+                : t('sync.pending', { local: sync.ahead, remote: sync.behind })),
+          deleted ? h('p', { className: 'dgp-push-hint-why' }, t('sync.deletedWhy')) : null,
+          h('div', { className: 'dgp-push-hint-action' },
+            h('button', {
+              type: 'button',
+              className: 'dgp-btn',
+              'data-size': 'sm',
+              'data-variant': 'primary',
+              ...(deleted ? { 'data-dgp-cleanup-run': 'true' } : { 'data-dgp-sync-run': 'true' }),
+              disabled: busy === true,
+              onClick: () => { if (!busy) (deleted ? onCleanup : onSync)() }
+            }, t(deleted ? (busy ? 'sync.cleaning' : 'sync.cleanupRun') : (busy ? 'sync.running' : 'sync.run')))),
+          deleted ? h('p', { className: 'dgp-push-hint-after' }, t('sync.deletedAfter')) : null,
           deleted ? h('p', { className: 'dgp-push-hint-after' }, t('sync.deletedNext')) : null,
-          error === null
-            ? null
-            : h('p', { className: 'dgp-push-hint-error', 'data-dgp-sync-error': 'true' }, error))
+          h('p', { className: 'dgp-push-hint-error', 'data-dgp-sync-error': 'true', 'aria-live': 'polite' }, error))
       }
 
       Object.assign(exports, { PushHint });
@@ -11013,6 +11858,7 @@ window.__ModuleLoader__.load({
        *  - 有 PR：状态、未读反馈、最近评论、查看/刷新
        */
       const { h } = __m("./platform.js");
+      const { RemoteFailure } = __m("./components/RemoteFailure.js");
       const { Icon } = __m("./ui/Icon.js");
 
       function statusOf(pull, gate) {
@@ -11033,7 +11879,8 @@ window.__ModuleLoader__.load({
 
         if (card.error !== null) {
           return h('div', { className: 'dgp-pr-card', 'data-dgp-pr-card': 'error' },
-            h('p', { className: 'dgp-detail-failure', 'data-dgp-pr-card': 'error-message' }, card.error),
+            h('p', { className: 'dgp-detail-failure', 'data-dgp-pr-card': 'error-message', role: 'alert' }, card.error),
+            h(RemoteFailure, { details: card.errorDetails, accounts: source.accounts, onReauthenticate: source.onReauthenticate, t, marker: 'data-dgp-pr-card' }),
             h('button', {
               type: 'button',
               className: 'dgp-btn',
@@ -11092,6 +11939,27 @@ window.__ModuleLoader__.load({
       Object.assign(exports, { PullStatusCard });
 
     });
+    __define("./components/RemoteFailure.js", (exports, module) => {
+      const { h } = __m("./platform.js");
+
+      /** HTTP 状态而非宽泛的错误码决定恢复动作；保留平台原文。 */
+      function RemoteFailure({ details, accounts = [], onReauthenticate, t, marker }) {
+        const status = details?.status
+        if (![401, 403, 404].includes(status)) return null
+        const account = accounts.find((item) => item.id === details.accountId)
+        const identity = account ? `${account.providerLabel} · ${account.label} (${account.login})`
+          : details.accountLogin ? `${details.provider} · ${details.accountLabel} (${details.accountLogin})` : details.accountId
+        return h('div', null,
+          identity ? h('p', { className: 'dgp-settings-hint' }, t('remote.failedAccount', { account: identity })) : null,
+          h('p', { className: 'dgp-settings-hint' }, t(status === 401 ? 'remote.authFailedHint' : status === 403 ? 'remote.forbiddenHint' : 'remote.notFoundHint')),
+          status === 401 && details.accountId && typeof onReauthenticate === 'function'
+            ? h('button', { type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'primary', [marker]: 'reauth', onClick: onReauthenticate }, t('remote.reauthenticate'))
+            : null)
+      }
+
+      Object.assign(exports, { RemoteFailure });
+
+    });
     __define("./components/SettingsView.js", (exports, module) => {
       /**
        * src/components/SettingsView.js —— 插件设置页
@@ -11100,14 +11968,56 @@ window.__ModuleLoader__.load({
        * 选项一律来自宿主读到的事实（模型目录、已保存账号），读不到就只展示错误，
        * 不给一个假的默认项。
        */
-      const { h, useEffect, useRef, useState } = __m("./platform.js");
+      const { h, useEffect, useId, useRef, useState } = __m("./platform.js");
       const { openExternalUrl } = __m("./util/openUrl.js");
       const { copyText } = __m("./util/clipboard.js");
       const { Icon } = __m("./ui/Icon.js");
       const { InlineNote } = __m("./components/States.js");
 
+      function RepositoryIgnores({ projectRoot, ignoredPaths, onSave, t }) {
+        const fieldId = useId()
+        const [draft, setDraft] = useState(null)
+        const [busy, setBusy] = useState(false)
+        const [feedback, setFeedback] = useState(null)
+        const savedText = ignoredPaths.join('\n')
+        const text = draft ?? savedText
+
+        async function save(event) {
+          event.preventDefault()
+          if (busy || text === savedText) return
+          setBusy(true)
+          setFeedback(null)
+          try {
+            const paths = text.split(/\r?\n/).map((entry) => entry.trim()).filter(Boolean)
+            await onSave(projectRoot, paths)
+            setDraft(null)
+            setFeedback({ tone: 'info', text: t('settings.ignoreSaved') })
+          } catch (error) {
+            setFeedback({ tone: 'error', text: error.message })
+          } finally {
+            setBusy(false)
+          }
+        }
+
+        return h('form', { className: 'dgp-settings-field', method: 'post', onSubmit: save, 'aria-labelledby': `${fieldId}-label` },
+          h('label', { id: `${fieldId}-label`, htmlFor: fieldId, className: 'dgp-settings-label' }, t('settings.ignoreLabel')),
+          h('p', { id: `${fieldId}-hint`, className: 'dgp-settings-hint' }, t('settings.ignoreHint')),
+          h('textarea', {
+            id: fieldId, name: 'paths', className: 'dgp-input dgp-ignore-paths', rows: 3,
+            'aria-describedby': `${fieldId}-hint`, 'data-dgp-settings': 'ignored-paths',
+            value: text, readOnly: busy, autoComplete: 'off', autoCorrect: 'off', autoCapitalize: 'none', spellCheck: false,
+            onChange: (event) => { setDraft(event.target.value); setFeedback(null) }
+          }),
+          h('div', null, h('button', {
+            type: 'submit', className: 'dgp-btn', 'data-size': 'sm', 'data-dgp-settings': 'save-ignored-paths',
+            disabled: busy || text === savedText
+          }, t(busy ? 'settings.ignoreSaving' : 'settings.ignoreSave'))),
+          h('div', { role: 'status' }, feedback === null ? null
+            : h(InlineNote, { tone: feedback.tone }, feedback.text)))
+      }
+
       function SettingsView(props) {
-        const { models, accounts, providers, loading, error, saved, accountsBusy, accountsError, accountsNotice, commitModel: commitModelRef, reviewModel, commitThinking, commitReasoningEffort, changesView, untrackedMode, postCommitPush, t } = props
+        const { models, accounts, providers, loading, error, saved, accountsBusy, accountsError, accountsNotice, commitModel: commitModelRef, reviewModel, commitThinking, commitReasoningEffort, changesView, untrackedMode, postCommitPush, reauthAccountId, t } = props
         /** 回调集中在 props 上，渲染代码只关心「点了会发生什么」。 */
         const source = props
         const translate = t
@@ -11133,6 +12043,9 @@ window.__ModuleLoader__.load({
         const [editing, setEditing] = useState(null)
         /** 编辑区的世代号：关闭 / 换账号后，旧的令牌读取结果不能再把编辑区「复活」。 */
         const editAttemptRef = useRef(0)
+        const reauthOpenedRef = useRef(null)
+        const reauthFocusedRef = useRef(null)
+        const editTokenInputRef = useRef(null)
 
         useEffect(() => {
           setProvider((previous) => (providers.some((item) => item.id === previous) ? previous : (providers[0]?.id ?? '')))
@@ -11146,6 +12059,29 @@ window.__ModuleLoader__.load({
         }, [accounts, editing])
 
         const selected = providers.find((item) => item.id === provider) ?? null
+        const reauthAccount = accounts.find((account) => account.id === reauthAccountId)
+        const reauthProvider = providers.find((item) => item.id === reauthAccount?.provider)
+        const reauthEditing = editing?.id === reauthAccountId ? editing : null
+        useEffect(() => {
+          if (!reauthAccountId) {
+            reauthOpenedRef.current = null
+            reauthFocusedRef.current = null
+            return
+          }
+          if (reauthAccount === undefined || reauthOpenedRef.current === reauthAccountId) return
+          reauthOpenedRef.current = reauthAccountId
+          setProvider(reauthAccount.provider)
+          openEditing(reauthAccount)
+        }, [reauthAccountId, accounts])
+
+        useEffect(() => {
+          if (!reauthAccountId || reauthEditing === null || reauthFocusedRef.current === reauthAccountId) return
+          const input = editTokenInputRef.current
+          if (!input) return
+          reauthFocusedRef.current = reauthAccountId
+          if (typeof input.scrollIntoView === 'function') input.scrollIntoView({ block: 'center', behavior: 'smooth' })
+          if (typeof input.focus === 'function') input.focus({ preventScroll: true })
+        }, [reauthAccountId, reauthEditing])
         // 每个平台的三步都不同（菜单路径、scope 名都不一样），文案按平台 id 取
         const steps = provider === 'gitee'
           ? ['accounts.guideGitee1', 'accounts.guideGitee2', 'accounts.guideGitee3'].map((key) => translate(key))
@@ -11226,6 +12162,7 @@ window.__ModuleLoader__.load({
           if (editAttemptRef.current !== attempt) return
           if (result.ok === true) {
             patchEditing({ busy: false, token: '', notice: translate('accounts.updated') })
+            if (editing.id === reauthAccountId && submitted.token.trim() !== '') source.onReauthComplete()
             return
           }
           patchEditing({ busy: false, error: result.error })
@@ -11248,6 +12185,45 @@ window.__ModuleLoader__.load({
             : null,
           error !== null
             ? h(InlineNote, { tone: 'error' }, error)
+            : null,
+          reauthAccountId !== null
+            ? h('div', { className: 'dgp-settings-field', 'data-dgp-accounts': 'reauth-section' },
+              h('label', { className: 'dgp-settings-label' }, translate('accounts.reauthenticateAs', { name: reauthAccount?.label ?? reauthAccountId })),
+              h('p', { className: 'dgp-settings-hint' }, translate('accounts.reauthenticateHint', { provider: reauthAccount?.providerLabel ?? '' })),
+              reauthProvider?.tokenUrl
+                ? h('button', {
+                  type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-dgp-accounts': 'reauth-provider-link',
+                  onClick: () => {
+                    const result = openExternalUrl(reauthProvider.tokenUrl)
+                    setTokenHint(result.opened ? 'opened' : reauthProvider.tokenUrl)
+                  }
+                }, translate('accounts.reauthenticateOpenProvider'))
+                : null,
+              reauthEditing !== null
+                ? h('div', {
+                  className: 'dgp-account-form', 'data-dgp-accounts': 'editor',
+                  onKeyDown: (event) => {
+                    if (event.key === 'Enter' && !event.isComposing && event.target.tagName === 'INPUT') {
+                      event.preventDefault()
+                      saveEditing()
+                    }
+                  }
+                },
+                  h('input', {
+                    className: 'dgp-input', 'data-dgp-accounts': 'edit-token', ref: editTokenInputRef, type: 'password',
+                    autoComplete: 'new-password', autoCorrect: 'off', autoCapitalize: 'none', spellCheck: false,
+                    'aria-label': translate('accounts.reauthenticateTokenLabel'),
+                    placeholder: translate('accounts.reauthenticateTokenPlaceholder'),
+                    value: reauthEditing.token, disabled: reauthEditing.busy,
+                    onChange: (event) => patchEditing({ token: event.target.value, error: null })
+                  }),
+                  h('button', {
+                    type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'primary',
+                    'data-dgp-accounts': 'reauth-submit', disabled: reauthEditing.busy || reauthEditing.token.trim() === '',
+                    onClick: saveEditing
+                  }, translate(reauthEditing.busy ? 'accounts.saving' : 'accounts.reauthenticateSubmit')),
+                  reauthEditing.error !== null ? h('div', { className: 'dgp-remote-status', role: 'alert' }, reauthEditing.error) : null)
+                : h('p', { className: 'dgp-settings-hint' }, translate('accounts.reauthenticateLoading')))
             : null,
           loading || error !== null
             ? null
@@ -11342,6 +12318,15 @@ window.__ModuleLoader__.load({
             h('option', { value: 'off' }, translate('settings.postPushOff'))),
             h('p', { className: 'dgp-settings-hint' }, translate('settings.postPushHint'))),
 
+          props.projectRoot && Array.isArray(props.ignoredPaths)
+            ? h(RepositoryIgnores, {
+                key: props.projectRoot, projectRoot: props.projectRoot, ignoredPaths: props.ignoredPaths,
+                onSave: props.onSaveIgnoredPaths, t
+              })
+            : h('div', { className: 'dgp-settings-field' },
+                h('span', { className: 'dgp-settings-label' }, t('settings.ignoreLabel')),
+                h('p', { className: 'dgp-settings-hint' }, t('settings.ignoreUnavailable'))),
+
           /* ------------------------------ 代码托管账号 ------------------------------ */
           h('div', { className: 'dgp-settings-field' },
             h('label', { className: 'dgp-settings-label' }, translate('accounts.title')),
@@ -11381,7 +12366,7 @@ window.__ModuleLoader__.load({
                     closeEditing()
                     return
                   }
-                  if (event.key === 'Enter' && event.target.tagName === 'INPUT') {
+                  if (event.key === 'Enter' && !event.isComposing && event.target.tagName === 'INPUT') {
                     event.preventDefault()
                     saveEditing()
                   }
@@ -11410,6 +12395,9 @@ window.__ModuleLoader__.load({
                   h('input', {
                     className: 'dgp-input',
                     'data-dgp-accounts': 'edit-token',
+                    ref: editTokenInputRef,
+                    type: 'password', autoComplete: 'new-password', autoCorrect: 'off', autoCapitalize: 'none', spellCheck: false,
+                    'aria-label': translate('accounts.tokenReplaceHint'),
                     placeholder: translate('accounts.tokenReplaceHint'),
                     value: editing.token,
                     disabled: editing.busy,
@@ -11464,7 +12452,7 @@ window.__ModuleLoader__.load({
                     h('span', null, editing.notice))
                   : null,
                 editing.error !== null
-                  ? h('div', { className: 'dgp-remote-status', 'data-tone': 'error' }, h('span', null, editing.error))
+                  ? h('div', { className: 'dgp-remote-status', 'data-tone': 'error', role: 'alert' }, h('span', null, editing.error))
                   : null),
 
             accountsError !== null
@@ -11609,6 +12597,7 @@ window.__ModuleLoader__.load({
        * 表单里有「打开令牌页面」，提交结果就地显示（设置页那份引导仍然保留）。
        */
       const { h, useRef, useState } = __m("./platform.js");
+      const { RemoteFailure } = __m("./components/RemoteFailure.js");
       const { Icon } = __m("./ui/Icon.js");
       const { formatDateTime } = __m("./util/time.js");
       const { openExternalUrl } = __m("./util/openUrl.js");
@@ -11621,6 +12610,7 @@ window.__ModuleLoader__.load({
 
       function RemotePane(props) {
         const { accounts, accountId, repos, loading, error, hasMore, filter, selectedFullName, prCounts, clone, now, providers, t } = props
+        const authFailed = props.errorDetails?.status === 401
         /** 回调集中在 props 上：渲染代码里只关心「点了会发生什么」，不重新包装一层。 */
         const source = props
         const translate = t
@@ -11774,8 +12764,9 @@ window.__ModuleLoader__.load({
         if (error !== null) {
           body = h('div', { className: 'dgp-state', 'data-dgp-remote': 'error' },
             h('div', { className: 'dgp-state-icon' }, h(Icon, { name: 'warning', size: 24 })),
-            h('div', { className: 'dgp-state-title' }, translate('remote.failedTitle')),
-            h('div', { className: 'dgp-state-desc' }, error),
+            h('div', { className: 'dgp-state-title' }, translate(authFailed ? 'remote.authFailedTitle' : 'remote.failedTitle')),
+            h('div', { className: 'dgp-state-desc', role: 'alert' }, error),
+            h(RemoteFailure, { details: props.errorDetails, accounts, onReauthenticate: source.onReauthenticate, t, marker: 'data-dgp-remote' }),
             h('button', {
               type: 'button',
               className: 'dgp-btn',
@@ -11980,17 +12971,9 @@ window.__ModuleLoader__.load({
     __define("./components/RemoteDetail.js", (exports, module) => {
       /**
        * src/components/RemoteDetail.js —— 远端仓库右侧详情：分支 / Issues / PR
-       *
-       * 只负责展示：数据由 Panel 拉（remote/detail 与 remote/branches），这里把
-       * 「代码概况、分支、数量、最近条目、打开网页」几件事排清楚；拿不到总数的区块
-       * 如实写「数量未知」。
-       *
-       * 分支区（BranchList）是这一版新增的主角：远端仓库的所有分支、本地有没有、
-       * 远端有没有、当前/默认/领先落后都在这一个列表里，操作也都在行上完成。
-       * 原先单独的「代码」块与顶部 meta 行重复（语言 / 大小 / 默认分支两处都写），
-       * 已合并进 meta，把纵向空间让给分支列表。
+       * 展示仓库概况与远端活动；数据请求由 Panel 管理。
        */
-      const { h } = __m("./platform.js");
+      const { h, useEffect, useState } = __m("./platform.js");
       const { Icon } = __m("./ui/Icon.js");
       const { formatDateTime } = __m("./util/time.js");
       const { BranchList } = __m("./components/BranchList.js");
@@ -12002,90 +12985,116 @@ window.__ModuleLoader__.load({
           h('div', { className: 'dgp-detail-head' },
             h('span', { className: 'dgp-detail-title' }, title),
             h('span', { className: 'dgp-detail-count', 'data-dgp-count': kind }, countText),
-            h('button', {
-              type: 'button',
-              className: 'dgp-btn',
-              'data-size': 'sm',
-              'data-variant': 'ghost',
-              'data-dgp-open': kind,
-              onClick: () => onOpen()
-            }, openLabel, h(Icon, { name: 'external', size: 12 }))),
+            h('button', { type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'ghost',
+              'data-dgp-open': kind, onClick: () => onOpen() }, openLabel, h(Icon, { name: 'external', size: 12 }))),
           items.length === 0
             ? h('p', { className: 'dgp-detail-empty' }, emptyLabel)
             : h('ul', { className: 'dgp-detail-list' },
               items.map((item, index) => h('li', { key: String(item.number ?? index), className: 'dgp-detail-item' },
-                h('button', {
-                  type: 'button',
-                  className: 'dgp-detail-link',
-                  title: item.title,
-                  'data-dgp-item': kind,
+                h('button', { type: 'button', className: 'dgp-detail-link', title: item.title, 'data-dgp-item': kind,
                   onClick: () => {
-                    if (kind === 'pulls' && item.number !== null) {
-                      props.onOpenPull(item.number)
-                      return
-                    }
+                    if (kind === 'pulls' && item.number !== null) { props.onOpenPull(item.number); return }
                     onOpen(item.url)
-                  }
-                }, (item.number === null ? '' : '#' + item.number + ' ') + item.title),
+                  } }, (item.number === null ? '' : '#' + item.number + ' ') + item.title),
                 h('span', { className: 'dgp-detail-meta' },
                   item.author === '' ? null : h('span', { className: 'dgp-detail-author' }, item.author),
-                  // 明确区分：创建 = 提交 PR 的时间，更新 = 最后一次有动静
-                  item.createdAt !== ''
-                    ? h('span', null, t('detail.created', { time: formatDateTime(Date.parse(item.createdAt)) }))
-                    : null,
-                  // 只有确实给了更新时间、且与创建时间不同才显示；缺失就不显示（不要占位符）
+                  item.createdAt !== '' ? h('span', null, t('detail.created', { time: formatDateTime(Date.parse(item.createdAt)) })) : null,
                   item.updatedAt !== '' && item.updatedAt !== item.createdAt
-                    ? h('span', null, t('detail.updated', { time: formatDateTime(Date.parse(item.updatedAt)) }))
-                    : null)))))
+                    ? h('span', null, t('detail.updated', { time: formatDateTime(Date.parse(item.updatedAt)) })) : null)))))
+      }
+
+      function renderPullSection({ pullState, setPullState, mergedData, mergedState, pulls, selection, repo, props, t }) {
+        // 保留公开 PR 列表原有的完整时间元数据渲染。
+        const 状态标签 = ['open', 'merged'].map((state) => h('button', {
+          type: 'button',
+          role: 'tab',
+          'aria-selected': pullState === state,
+          tabIndex: pullState === state ? 0 : -1,
+          'data-dgp-pull-tab': state,
+          onClick: () => {
+            setPullState(state)
+            if (state === 'merged' && !mergedState?.loading) props.onLoadMergedPulls(selection)
+          },
+          onKeyDown: (event) => {
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+            event.preventDefault()
+            const 下一个状态 = state === 'open' ? 'merged' : 'open'
+            setPullState(下一个状态)
+            event.currentTarget.parentElement.querySelector('[data-dgp-pull-tab="' + 下一个状态 + '"]').focus()
+            if (下一个状态 === 'merged' && !mergedState?.loading) props.onLoadMergedPulls(selection)
+          }
+        }, t(state === 'open' ? 'detail.unmerged' : 'detail.merged')))
+
+        const 列表内容 = pullState === 'merged' && mergedState?.error
+          ? h('div', { role: 'alert', className: 'dgp-detail-failure' }, mergedState.error,
+            h('button', { type: 'button', className: 'dgp-btn', 'data-size': 'sm', onClick: () => props.onLoadMergedPulls(selection) }, t('action.retry')))
+          : pullState === 'merged' && mergedState?.loading && mergedData === null
+          ? h('p', { className: 'dgp-detail-empty' }, t('detail.loadingMerged'))
+          : pulls.items.length === 0
+            ? h('p', { className: 'dgp-detail-empty' }, t(pullState === 'open' ? 'detail.noPulls' : 'detail.noMergedPulls'))
+            : h('ul', { className: 'dgp-detail-list' }, pulls.items.map((item, index) => (
+              h('li', { key: String(item.number ?? index), className: 'dgp-detail-item' },
+                h('button', {
+                  type: 'button', className: 'dgp-detail-link', title: item.title, 'data-dgp-item': 'pulls',
+                  onClick: () => item.number !== null && props.onOpenPull(item.number)
+                }, (item.number === null ? '' : '#' + item.number + ' ') + item.title),
+                h('span', { className: 'dgp-detail-meta' },
+                  item.author ? h('span', { className: 'dgp-detail-author' }, item.author) : null,
+                  item.createdAt ? h('span', null, t('detail.created', { time: formatDateTime(Date.parse(item.createdAt)) })) : null,
+                  item.updatedAt && item.updatedAt !== item.createdAt
+                    ? h('span', null, t('detail.updated', { time: formatDateTime(Date.parse(item.updatedAt)) })) : null)))))
+
+        return h('section', { className: 'dgp-detail-section', 'data-dgp-section': 'pulls' },
+          h('div', { className: 'dgp-detail-head' },
+            h('span', { className: 'dgp-detail-title' }, t('detail.pulls')),
+            h('div', { role: 'tablist', 'aria-label': t('detail.pulls'), className: 'dgp-detail-tabs' }, 状态标签),
+            h('span', { className: 'dgp-detail-count', 'data-dgp-count': 'pulls' },
+              pulls.total === null ? t('detail.countUnknown') : t(pullState === 'merged' ? 'detail.mergedCount' : 'detail.countOf', { count: pulls.total })),
+            h('button', {
+              type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'ghost', 'data-dgp-open': 'pulls',
+              onClick: () => props.onOpenUrl(repo.pullsUrl)
+            }, t('detail.openOnWeb'), h(Icon, { name: 'external', size: 12 }))),
+          h('div', {
+            role: 'tabpanel', 'aria-label': t(pullState === 'open' ? 'detail.unmerged' : 'detail.merged'),
+            tabIndex: 0, 'data-dgp-pull-panel': pullState
+          }, 列表内容,
+            pullState === 'merged' && mergedData?.truncated
+              ? h('p', { className: 'dgp-detail-empty' }, t('detail.mergedLimited')) : null))
       }
 
       function RemoteDetail(props) {
         const { selection, detail, branchState, t } = props
+        const [pullState, setPullState] = useState('open')
+        useEffect(() => { setPullState('open') }, [selection?.accountId, selection?.fullName])
 
-        if (selection === null) {
-          return h('div', { className: 'dgp-viewer' },
-            h('div', { className: 'dgp-state', 'data-dgp-detail': 'empty' },
-              h('div', { className: 'dgp-state-icon' }, h(Icon, { name: 'file-diff', size: 24 })),
-              h('div', { className: 'dgp-state-title' }, t('detail.pickRepo')),
-              h('div', { className: 'dgp-state-desc' }, t('detail.pickRepoHint'))))
-        }
-
-        if (detail === null || detail.loading) {
-          return h('div', { className: 'dgp-viewer' },
-            h('div', { className: 'dgp-state', 'data-dgp-detail': 'loading' },
-              h('div', { className: 'dgp-state-icon' }, h('span', { className: 'dgp-spinner' })),
-              h('div', { className: 'dgp-state-title' }, t('detail.loading', { name: selection.fullName }))))
-        }
-
-        if (detail.error !== null) {
-          return h('div', { className: 'dgp-viewer' },
-            h('div', { className: 'dgp-state', 'data-dgp-detail': 'error' },
-              h('div', { className: 'dgp-state-icon' }, h(Icon, { name: 'warning', size: 24 })),
-              h('div', { className: 'dgp-state-title' }, t('detail.failed')),
-              h('div', { className: 'dgp-state-desc' }, detail.error),
-              h('button', {
-                type: 'button',
-                className: 'dgp-btn',
-                'data-size': 'sm',
-                onClick: () => {
-                  props.onRetry()
-                }
-              }, t('action.retry'))))
-        }
+        if (selection === null) return h('div', { className: 'dgp-viewer' },
+          h('div', { className: 'dgp-state', 'data-dgp-detail': 'empty' },
+            h('div', { className: 'dgp-state-icon' }, h(Icon, { name: 'file-diff', size: 24 })),
+            h('div', { className: 'dgp-state-title' }, t('detail.pickRepo')),
+            h('div', { className: 'dgp-state-desc' }, t('detail.pickRepoHint'))))
+        if (detail === null || detail.loading) return h('div', { className: 'dgp-viewer' },
+          h('div', { className: 'dgp-state', 'data-dgp-detail': 'loading' },
+            h('div', { className: 'dgp-state-icon' }, h('span', { className: 'dgp-spinner' })),
+            h('div', { className: 'dgp-state-title' }, t('detail.loading', { name: selection.fullName }))))
+        if (detail.error !== null) return h('div', { className: 'dgp-viewer' },
+          h('div', { className: 'dgp-state', 'data-dgp-detail': 'error' },
+            h('div', { className: 'dgp-state-icon' }, h(Icon, { name: 'warning', size: 24 })),
+            h('div', { className: 'dgp-state-title' }, t('detail.failed')),
+            h('div', { className: 'dgp-state-desc' }, detail.error),
+            h('button', { type: 'button', className: 'dgp-btn', 'data-size': 'sm', onClick: props.onRetry }, t('action.retry'))))
 
         const data = detail.data
-        // 切仓库时旧数据还在手里：不属于当前选中的一份按加载中处理，绝不画在别的标题下。
-        if (data.accountId !== selection.accountId || data.repo.fullName !== selection.fullName) {
-          return h('div', { className: 'dgp-viewer' },
-            h('div', { className: 'dgp-state', 'data-dgp-detail': 'loading' },
-              h('div', { className: 'dgp-state-icon' }, h('span', { className: 'dgp-spinner' })),
-              h('div', { className: 'dgp-state-title' }, t('detail.loading', { name: selection.fullName }))))
-        }
+        if (data.accountId !== selection.accountId || data.repo.fullName !== selection.fullName) return h('div', { className: 'dgp-viewer' },
+          h('div', { className: 'dgp-state', 'data-dgp-detail': 'loading' },
+            h('div', { className: 'dgp-state-icon' }, h('span', { className: 'dgp-spinner' })),
+            h('div', { className: 'dgp-state-title' }, t('detail.loading', { name: selection.fullName }))))
         const repo = data.repo
         const sizeText = repo.sizeKb > 0 ? t('detail.sizeKb', { size: repo.sizeKb }) : ''
-        // 语言 / 大小只在这里说一次；「默认分支」唯一来源是分支区（remote/branches 的 default 标签），不在两处各存一份快照。
-        const meta = [repo.language, sizeText]
-          .filter((part) => part !== '').join(' · ')
+        const meta = [repo.language, sizeText].filter((part) => part !== '').join(' · ')
+        const mergedState = props.mergedPulls
+        const mergedData = mergedState?.data?.accountId === selection.accountId && mergedState?.data?.fullName === selection.fullName
+          ? mergedState.data : null
+        const pulls = pullState === 'open' ? data.pulls : (mergedData ?? { total: null, items: [] })
 
         return h('div', { className: 'dgp-detail', 'data-dgp-detail': 'repo' },
           h('div', { className: 'dgp-detail-top' },
@@ -12093,76 +13102,27 @@ window.__ModuleLoader__.load({
               h('span', { className: 'dgp-detail-name dgp-oneline', title: repo.fullName }, repo.fullName),
               repo.private === true ? h('span', { className: 'dgp-remote-badge' }, t('remote.private')) : null),
             h('div', { className: 'dgp-detail-actions' },
-              h('button', {
-                type: 'button',
-                className: 'dgp-btn',
-                'data-size': 'sm',
-                'data-variant': 'primary',
-                'data-dgp-detail-clone': repo.fullName,
-                onClick: () => {
-                  props.onClone(selection)
-                }
-              }, t('remote.clone')),
-              h('button', {
-                type: 'button',
-                className: 'dgp-btn',
-                'data-size': 'sm',
-                'data-dgp-detail-open': 'repo',
-                onClick: () => {
-                  props.onOpenUrl(repo.htmlUrl)
-                }
-              }, t('remote.openWeb'), h(Icon, { name: 'external', size: 12 })))),
+              h('button', { type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'primary',
+                'data-dgp-detail-clone': repo.fullName, onClick: () => props.onClone(selection) }, t('remote.clone')),
+              h('button', { type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-dgp-detail-open': 'repo',
+                onClick: () => props.onOpenUrl(repo.htmlUrl) }, t('remote.openWeb'), h(Icon, { name: 'external', size: 12 })))),
           repo.description === '' ? null : h('p', { className: 'dgp-detail-desc' }, repo.description),
-          h('div', { className: 'dgp-detail-meta' },
-            meta === '' ? null : h('span', null, meta),
-            h('span', null, t('detail.stars', { count: repo.stars })),
-            h('span', null, t('detail.forks', { count: repo.forks })),
+          h('div', { className: 'dgp-detail-meta' }, meta === '' ? null : h('span', null, meta),
+            h('span', null, t('detail.stars', { count: repo.stars })), h('span', null, t('detail.forks', { count: repo.forks })),
             repo.updatedAt === '' ? null : h('span', null, t('remote.updatedAt', { time: formatDateTime(Date.parse(repo.updatedAt)) }))),
-
-          data.failures.map((failure) => h('p', {
-            key: failure.section,
-            className: 'dgp-detail-failure'
-          }, t('detail.sectionFailed', { section: t('detail.' + failure.section), message: failure.message }))),
-
+          data.failures.map((failure) => h('p', { key: failure.section, className: 'dgp-detail-failure' },
+            t('detail.sectionFailed', { section: t('detail.' + failure.section), message: failure.message }))),
           h(BranchList, {
-            key: selection.accountId + '#' + selection.fullName,
-            selection,
-            state: branchState,
-            onReloadBranches: props.onReloadBranches,
-            onFetchBranches: props.onFetchBranches,
-            onSwitchBranch: props.onSwitchBranch,
-            onTrackBranch: props.onTrackBranch,
-            onDeleteLocalBranch: props.onDeleteLocalBranch,
-            onDeleteRemoteBranch: props.onDeleteRemoteBranch,
-            onOpenUrl: props.onOpenUrl,
-            t
+            key: selection.accountId + '#' + selection.fullName, selection, state: branchState,
+            onReloadBranches: props.onReloadBranches, onFetchBranches: props.onFetchBranches, onSwitchBranch: props.onSwitchBranch,
+            onTrackBranch: props.onTrackBranch, onDeleteLocalBranch: props.onDeleteLocalBranch,
+            onDeleteRemoteBranch: props.onDeleteRemoteBranch, onOpenUrl: props.onOpenUrl, t
           }),
-
-          h(Section, {
-            kind: 'issues',
-            title: t('detail.issues'),
-            total: data.issues.total,
-            items: data.issues.items,
-            emptyLabel: t('detail.noIssues'),
-            openLabel: t('detail.openOnWeb'),
-            onOpen: (url) => {
-              props.onOpenUrl(url || repo.issuesUrl)
-            },
-            t
-          }),
-          h(Section, {
-            kind: 'pulls',
-            title: t('detail.pulls'),
-            total: data.pulls.total,
-            items: data.pulls.items,
-            emptyLabel: t('detail.noPulls'),
-            openLabel: t('detail.openOnWeb'),
-            onOpen: (url) => {
-              props.onOpenUrl(url || repo.pullsUrl)
-            },
-            onOpenPull: props.onOpenPull,
-            t
-          }))
+          h(Section, { kind: 'issues', title: t('detail.issues'), total: data.issues.total, items: data.issues.items,
+            emptyLabel: t('detail.noIssues'), openLabel: t('detail.openOnWeb'),
+            onOpen: (url) => props.onOpenUrl(url || repo.issuesUrl), t }),
+          renderPullSection({ pullState, setPullState, mergedData, mergedState, pulls, selection, repo, props, t })
+        )
       }
 
       Object.assign(exports, { RemoteDetail });

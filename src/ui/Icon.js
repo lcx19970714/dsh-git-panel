@@ -18,6 +18,7 @@ import { h } from '../platform.js'
  */
 const ICONS = {
   'chevron-right': ['m9 6 6 6-6 6'],
+  'chevron-left': ['m15 6-6 6 6 6'],
   'chevron-down': ['m6 9 6 6 6-6'],
   refresh: ['M20 12a8 8 0 1 1-2.34-5.66', 'M20 4v4h-4'],
   'git-branch': [

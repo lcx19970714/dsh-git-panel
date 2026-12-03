@@ -460,9 +460,9 @@ SettingsView({
 `dgp-repolist-rows`、`dgp-repo-row[data-dgp-repo][data-active][data-hidden]`（只选中仓库）、
 `dgp-repo-branch[data-dgp-branch]`（行最右侧；只有点它才打开分支菜单）、
 `dgp-branch-create[data-dgp-branch-create]`（菜单底部：名字 + 起点选择 + 切换勾选 + 现状提示 + 撞车警告 + 两个出口）、
-`dgp-repolist-hidden[data-dgp-repolist-hidden]` + `dgp-repolist-hidden-count`（展开/收起已隐藏的仓库）、
-`dgp-repo-stats[data-dgp-repo-stats]`（有改动的仓库行尾：文件数 + `+N −N`；`data-dgp-repo-stats="error"` 表示该仓库读失败，`title` 给原因）、`dgp-repo-stats-files`、`dgp-repo-conflict`、`dgp-row-action[data-dgp-repo-hide]`（非 primary 可隐藏）、`dgp-row-action[data-dgp-repo-unhide]`（已隐藏的行）、
-`dgp-row-action[data-dgp-repo-remove]`（仅外部仓库）、`dgp-addform` + `dgp-addform-actions`
+`dgp-repolist-filter[data-dgp-repolist-hidden]`（切换显示全部或仅未隐藏仓库，记住选择）、
+`dgp-repo-stats[data-dgp-repo-stats]`（有改动的仓库行尾：文件数 + `+N −N`；`data-dgp-repo-stats="error"` 表示该仓库读失败，`title` 给原因）、`dgp-repo-stats-files`、`dgp-repo-conflict`、`[data-menu-key="repo-hide"]` / `[data-menu-key="repo-unhide"]`（仓库行右键菜单或分支菜单，主仓库也可隐藏）、
+`[data-menu-key="repo-remove"]`（分支菜单，仅外部仓库）、`dgp-addform` + `dgp-addform-actions`
 
 分支创建区的可测试属性（测试按属性定位，不依赖 class）：
 `[data-dgp-branch-name]`（新分支名输入框）、

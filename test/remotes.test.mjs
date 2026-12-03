@@ -142,6 +142,36 @@ await test('添加账号：令牌无效时报 remote-auth-failed，且不写入'
   assert.equal(credentials.records.size, 0, '验证失败不能留下记录')
 })
 
+for (const status of [401, 403, 404]) {
+  await test('远端与 PR 错误携带安全账号上下文：HTTP ' + status, async () => {
+    const credentials = fakeCredentials()
+    let failing = false
+    const fetchImpl = fakeFetch([
+      [/api\.github\.com\/user$/, () => failing ? { status, json: { message: 'platform-original' } } : { json: { login: 'alice' } }],
+      [/api\.github\.com\//, () => ({ status, json: { message: 'platform-original' } })]
+    ])
+    const remotes = createRemotes({ credentials, fetchImpl })
+    await remotes.addAccount({ provider: 'github', token: 'test-only-original' })
+    failing = true
+    for (const operation of [
+      () => remotes.listRepos({ accountId: 'github:alice', page: 1 }),
+      () => remotes.findPullForBranch({ accountId: 'github:alice', fullName: 'alice/app', branch: 'feat' }),
+      () => remotes.pullDetail({ accountId: 'github:alice', fullName: 'alice/app', number: 1 }),
+      () => remotes.updateAccount({ id: 'github:alice', token: 'test-only-replacement' })
+    ]) {
+      await assert.rejects(operation, (error) => {
+        assert.equal(error.details.status, status)
+        assert.equal(error.details.accountId, 'github:alice')
+        assert.equal(error.details.provider, 'github')
+        assert.match(error.message, /platform-original/)
+        assert.equal(JSON.stringify(error.details).includes('test-only'), false)
+        return true
+      })
+    }
+    assert.equal(credentials.records.get('dsh-git-panel/github').payload.accounts[0].token, 'test-only-original', '验证失败保留旧凭据')
+  })
+}
+
 await test('添加账号：同一账号重复添加直接报错', async () => {
   const credentials = fakeCredentials()
   const fetchImpl = fakeFetch([[/api\.github\.com\/user$/, { json: { login: 'bob' } }]])
@@ -329,6 +359,26 @@ await test('仓库详情：issue 数走 search 的 total_count，PR 数走 Link 
   assert.equal(detail.issues.items.length, 2, '列表原样返回（GitHub 列表里含 PR，由界面按条目展示）')
   assert.equal(detail.pulls.items[0].number, 3)
   assert.deepEqual(detail.failures, [])
+})
+
+await test('按需读取已合并 PR：closed 列表过滤非 merged 项并归一合并标记', async () => {
+  const credentials = fakeCredentials()
+  const fetchImpl = fakeFetch([
+    [/api\.github\.com\/user$/, { json: { login: 'alice' } }],
+    [/api\.github\.com\/repos\/alice\/app\/pulls\?state=all&per_page=100&page=1/, {
+      json: [
+        { number: 8, title: 'merged flag', merged: true },
+        { number: 9, title: 'closed only', state: 'closed' },
+        { number: 10, title: 'merged timestamp', merged_at: '2026-01-01T00:00:00Z' }
+      ], headers: { link: '<x?page=4>; rel="last"' }
+    }]
+  ])
+  const remotes = createRemotes({ credentials, fetchImpl })
+  await remotes.addAccount({ provider: 'github', token: 'a' })
+  const result = await remotes.mergedPulls({ accountId: 'github:alice', fullName: 'alice/app' })
+  assert.deepEqual(result.items.map((pull) => pull.number), [8, 10])
+  assert.equal(result.items[0].merged, true)
+  assert.equal(result.total, 2, '总数只计真正合并的条目')
 })
 
 await test('计数：Gitee 的 Link 用单引号 rel=\'last\' 也能读出总数（之前永远是「数量未知」）', async () => {

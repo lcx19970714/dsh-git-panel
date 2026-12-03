@@ -32,7 +32,7 @@
  *
  * v1 没有 Config（不需要 schemastery），也没有 AI-facing tool。
  */
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import path from 'node:path'
 
 import {
@@ -60,6 +60,7 @@ import {
   trackRemoteBranch,
   createBranch,
   pushBranch,
+  同步分支,
   readBranchState,
   writeTextFile,
   prepareReviewBranch,
@@ -78,8 +79,10 @@ import {
   deleteBranch
 } from './host/git.js'
 import { mergeBranches } from './host/branches.js'
+import { ignoreFile, probeIgnoreFile } from './host/ignore.js'
 import { generatePullText } from './host/pr-text.js'
 import { checkPluginUpdate, pluginInfo } from './host/plugin-meta.js'
+import { pdfAssetRoutes, readPreview } from './host/preview.js'
 import { createReviewLog } from './host/review-log.js'
 import { createRemotes } from './host/remotes/index.js'
 import {
@@ -92,7 +95,7 @@ import {
 } from './host/models.js'
 import { generateReview } from './host/review.js'
 import { buildCommentSessionPrompt, findWorkspaceForSession, startSessionReview } from './host/session-review.js'
-import { resolveRoots, addExtraRoot, removeExtraRoot, hideRoot, unhideRoot } from './host/roots.js'
+import { resolveRoots, addExtraRoot, removeExtraRoot, hideRoot, unhideRoot, setRootIgnores } from './host/roots.js'
 
 export const name = 'dsh-git-panel'
 
@@ -125,14 +128,19 @@ export const ENDPOINTS = Object.freeze([
   'roots/remove',
   'roots/hide',
   'roots/unhide',
+  'roots/ignore/set',
   'roots/stats',
   'status',
   'remote/fetch',
   'diff',
+  'preview/read',
   'file/read',
+  'file/reveal',
   'file/write',
   'index/stage',
   'index/discard',
+  'ignore/probe',
+  'ignore/add',
   'index/stage-group',
   'branches/list',
   'branch/switch',
@@ -140,6 +148,7 @@ export const ENDPOINTS = Object.freeze([
   'branch/pull',
   'branch/create',
   'branch/push',
+  'branch/sync',
   'branch/cleanup',
   'branch/delete',
   'remote/branches',
@@ -151,6 +160,7 @@ export const ENDPOINTS = Object.freeze([
   'accounts/remove',
   'remote/repos',
   'remote/detail',
+  'remote/merged-pulls',
   'remote/pr-counts',
   'remote/pull',
   'remote/pull/file',
@@ -633,6 +643,20 @@ function createDispatcher(ctx) {
     return result
   }
 
+  async function fileIgnore(request, signal, probe) {
+    const rootPath = requireAbsolute(request.rootPath, 'rootPath')
+    const rawPath = requireString(request.path, 'path')
+    const repo = await resolveRepo(rootPath)
+    if (!repo?.repoRoot || repo.bare) throw await notARepositoryError(rootPath)
+    const repoRoot = normalizeSlashes(repo.repoRoot)
+    if (probe) return probeIgnoreFile(repoRoot, rawPath, { signal })
+    try {
+      return await ignoreFile(repoRoot, rawPath, { signal, stopTracking: request.stopTracking === true })
+    } finally {
+      clearStatusCache()
+    }
+  }
+
   /* index/stage-group ------------------------------------------------- */
   /** 分组头的批量操作。scope 由客户端按分组显式给出。 */  async function indexStageGroup(request, signal) {
     const rootPath = requireAbsolute(request.rootPath, 'rootPath')
@@ -687,6 +711,14 @@ function createDispatcher(ctx) {
 
   async function remoteDetail(request, signal) {
     return remotesOf().repoDetail({
+      accountId: requireString(request.accountId, 'accountId'),
+      fullName: requireString(request.fullName, 'fullName'),
+      pageSize: Number.isInteger(request.pageSize) ? request.pageSize : 10
+    }, { signal })
+  }
+
+  async function remoteMergedPulls(request, signal) {
+    return remotesOf().mergedPulls({
       accountId: requireString(request.accountId, 'accountId'),
       fullName: requireString(request.fullName, 'fullName'),
       pageSize: Number.isInteger(request.pageSize) ? request.pageSize : 10
@@ -1111,6 +1143,19 @@ function createDispatcher(ctx) {
     return result
   }
 
+  /** 同步当前分支；即使冲突或推送失败，本地状态也必须重新读取。 */
+  async function 分支同步(request, signal) {
+    const 根路径 = requireAbsolute(request.rootPath, 'rootPath')
+    const 仓库 = await resolveRepo(根路径)
+    if (!仓库?.repoRoot) throw await notARepositoryError(根路径)
+    if (仓库.bare) throw new GitError('not-a-repository', `裸仓库没有工作区：${normalizeSlashes(根路径)}`)
+    try {
+      return await 同步分支(normalizeSlashes(仓库.repoRoot), { signal })
+    } finally {
+      clearStatusCache()
+    }
+  }
+
   /**
    * 收尾「远端分支已被删除」的本地分支：取远程更新 → 切回默认分支 → 快进 → 删本地分支。
    * 合并后该做的事就这一件，所以做成一个动作，而不是让用户自己按顺序点四步。
@@ -1511,6 +1556,23 @@ function createDispatcher(ctx) {
     return readTextFile(resolveInside(rootPath, rawPath), { signal })
   }
 
+  /* file/reveal：只交给 DSH 原生文件管理器动作，不执行文件。 */
+  async function 显示文件(request, signal) {
+    const 根路径 = requireAbsolute(request.rootPath, 'rootPath')
+    const 相对路径 = requireString(request.path, 'path')
+    if (相对路径.includes('\0')) throw new GitError('bad-request', '路径包含无效字符')
+    const 目标路径 = resolveInside(根路径, 相对路径)
+    // 同时验证真实路径：符号链接 / junction 不能把动作带到根外。
+    const 真实根 = await realpath(根路径)
+    const 真实目标 = await realpath(目标路径)
+    resolveInside(真实根, 真实目标)
+    const 状态 = await stat(真实目标)
+    if (!状态.isFile() && !状态.isDirectory()) throw new GitError('bad-path', '仅支持文件或目录')
+    const 桌面 = ctx.get?.('sessionController')
+    if (!桌面?.canOpenWorkspacePath()) throw new GitError('desktop-unavailable', '当前 DSH 主机无法打开资源管理器')
+    return 桌面.openWorkspacePath({ path: 真实目标, ...(状态.isFile() ? { action: 'reveal' } : {}) }, signal)
+  }
+
   /* file/write -------------------------------------------------------- */
   /**
    * 保存编辑器内容。
@@ -1560,14 +1622,26 @@ function createDispatcher(ctx) {
     'roots/remove': (request, signal) => rootsRemove(request),
     'roots/hide': (request, signal) => rootsHide(request),
     'roots/unhide': (request, signal) => rootsUnhide(request),
+    'roots/ignore/set': (request) => setRootIgnores(
+      requireAbsolute(request.projectRoot, 'projectRoot'), request.paths, { logger: ctx.logger }
+    ),
     'roots/stats': (request, signal) => rootsStats(request, signal),
     'status': (request, signal) => status(request, signal),
     'remote/fetch': (request, signal) => remoteFetch(request, signal),
     'diff': (request, signal) => diff(request, signal),
+    'preview/read': (request, signal) => readPreview({
+      rootPath: requireAbsolute(request.rootPath, 'rootPath'),
+      path: requireString(request.path, 'path'),
+      scope: request.scope,
+      oldPath: request.oldPath
+    }, { signal }),
     'file/read': (request, signal) => fileRead(request, signal),
+    'file/reveal': (request, signal) => 显示文件(request, signal),
     'file/write': (request, signal) => fileWrite(request, signal),
     'index/stage': (request, signal) => indexStage(request, signal),
     'index/discard': (request, signal) => indexDiscard(request, signal),
+    'ignore/probe': (request, signal) => fileIgnore(request, signal, true),
+    'ignore/add': (request, signal) => fileIgnore(request, signal, false),
     'index/stage-group': (request, signal) => indexStageGroup(request, signal),
     'accounts/list': () => accountsList(),
     'accounts/add': (request, signal) => accountsAdd(request, signal),
@@ -1576,6 +1650,7 @@ function createDispatcher(ctx) {
     'accounts/remove': (request, signal) => accountsRemove(request),
     'remote/repos': (request, signal) => remoteRepos(request, signal),
     'remote/detail': (request, signal) => remoteDetail(request, signal),
+    'remote/merged-pulls': (request, signal) => remoteMergedPulls(request, signal),
     'remote/pr-counts': (request, signal) => remotePullCounts(request, signal),
     'remote/pull': (request, signal) => remotePull(request, signal),
     'remote/pull/file': (request, signal) => remotePullFile(request, signal),
@@ -1596,6 +1671,7 @@ function createDispatcher(ctx) {
     'branch/pull': (request, signal) => branchPull(request, signal),
     'branch/create': (request, signal) => branchCreate(request, signal),
     'branch/push': (request, signal) => branchPush(request, signal),
+    'branch/sync': (request, signal) => 分支同步(request, signal),
     'branch/cleanup': (request, signal) => branchCleanup(request, signal),
     'branch/delete': (request, signal) => branchDelete(request, signal),
     'remote/branches': (request, signal) => remoteBranches(request, signal),
@@ -1778,12 +1854,21 @@ function respondEnvelope(rpcId, result) {
 function acquireRoutes(ctx) {
   if (routeRefs === 0) {
     const handle = createHandler(ctx)
-    routeDisposers = ENDPOINTS.map((endpoint) => ctx.connection.fetch.register({
+    const routes = ENDPOINTS.map((endpoint) => ({
       path: routePathOf(endpoint),
       methods: ['POST'],
       requestBody: 'buffered',
       fetch: createRouteFetch(endpoint, handle)
     }))
+    routes.push(...pdfAssetRoutes(routePathOf))
+    const disposers = []
+    try {
+      for (const route of routes) disposers.push(ctx.connection.fetch.register(route))
+    } catch (error) {
+      for (const dispose of disposers.reverse()) if (typeof dispose === 'function') dispose()
+      throw error
+    }
+    routeDisposers = disposers
   }
   routeRefs += 1
 

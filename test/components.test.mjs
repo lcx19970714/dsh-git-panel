@@ -645,8 +645,8 @@ test('RepoList：列出全部仓库、当前仓库高亮、外部仓库可移除
   const hiddenToggle = collect(withHidden, (node) => node.$$host === true && node.props['data-dgp-repolist-hidden'] !== undefined)
   eq(hiddenToggle.length, 1, '有隐藏仓库时应出现开关')
   eq(hiddenToggle[0].props['data-dgp-repolist-hidden'], 'false', '默认是收起状态')
-  eq(collect(tree, (node) => node.$$host === true && node.props['data-dgp-repolist-hidden'] !== undefined).length, 0,
-    '没有隐藏仓库时不出现开关')
+  eq(collect(tree, (node) => node.$$host === true && node.props['data-dgp-repolist-hidden'] !== undefined).length, 1,
+    '即使没有隐藏仓库也保持筛选入口')
 
   const collapsed = renderComponent(RepoList, { ...base, open: false })
   eq(collect(collapsed, (node) => node.$$host === true && node.props['data-dgp-repo'] !== undefined).length, 0, '折叠后不渲染仓库行')
@@ -953,6 +953,45 @@ test('BranchList：上一个仓库的旧数据不能画在新仓库下面（按 
   assert(!text.includes('local-only'), '不能把上一个仓库的分支名画出来：' + text)
 })
 
+test('远端账号认证失败给出 GitHub 令牌说明与重新认证入口', () => {
+  const { RemotePane } = loadModule('./components/RemotePane.js')
+  let reauth = 0
+  const tree = renderComponent(RemotePane, {
+    accounts: [{ id: 'github:alice', provider: 'github', providerLabel: 'GitHub', label: 'alice', login: 'alice' }],
+    accountId: 'github:alice', repos: [], loading: false,
+    error: '令牌无效或已过期（HTTP 401）：Bad credentials', errorCode: 'remote-auth-failed', errorDetails: { status: 401, accountId: 'github:alice', provider: 'github' },
+    hasMore: false, filter: '', selectedFullName: null, prCounts: {}, clone: null, now: 0,
+    providers: [{ id: 'github', label: 'GitHub' }], t: tKey,
+    onReauthenticate: () => { reauth += 1 }, onRefresh() {}, onSelectAccount() {}, onFilterChange() {}
+  })
+  const text = textOf(tree)
+  assert(text.includes('remote.authFailedTitle'), '应显示认证专用标题：' + text)
+  assert(text.includes('remote.authFailedHint'), '应说明 Bad credentials 的处理方式：' + text)
+  const button = collect(tree, (node) => node.$$host === true && node.props['data-dgp-remote'] === 'reauth')[0]
+  assert(button, '应显示重新认证按钮')
+  button.props.onClick()
+  eq(reauth, 1, '按钮应请求跳转账号设置')
+})
+
+for (const status of [401, 403, 404]) {
+  test('PR 与远端按 HTTP 状态提供恢复动作：' + status, () => {
+    const { PullStatusCard } = loadModule('./components/PullStatusCard.js')
+    const { RemotePane } = loadModule('./components/RemotePane.js')
+    const details = { status, accountId: 'gitee:bob', provider: 'gitee' }
+    const account = { id: 'gitee:bob', label: 'work', login: 'bob', provider: 'gitee', providerLabel: 'Gitee' }
+    const trees = [
+      renderComponent(PullStatusCard, { card: { error: 'original ' + status, errorDetails: details, data: null, loading: false }, accounts: [account], onReauthenticate() {}, onRefresh() {}, t: tKey }),
+      renderComponent(RemotePane, { accounts: [account], accountId: account.id, repos: [], loading: false, error: 'original ' + status, errorDetails: details, hasMore: false, filter: '', prCounts: {}, clone: null, providers: [], t: tKey, onReauthenticate() {} })
+    ]
+    for (const tree of trees) {
+      assert(textOf(tree).includes('original ' + status), '平台原文应保留')
+      const buttons = collect(tree, (n) => n.$$host && (n.props['data-dgp-pr-card'] === 'reauth' || n.props['data-dgp-remote'] === 'reauth'))
+      eq(buttons.length, status === 401 ? 1 : 0, '只有 401 给更新入口')
+      assert(textOf(tree).includes(status === 401 ? 'remote.authFailedHint' : status === 403 ? 'remote.forbiddenHint' : 'remote.notFoundHint'))
+    }
+  })
+}
+
 test('渲染错误边界：异常被面板自己接住并原样显示，不会变成空树', () => {
   const { PanelRenderBoundary } = loadModule('./components/GitPanelSurface.js')
   const t = (key) => 'T:' + key
@@ -977,6 +1016,30 @@ test('渲染错误边界：异常被面板自己接住并原样显示，不会�
     '错误态应带 data-dgp-crash 标记')
   eq(collect(tree, (node) => node.$$host === true && node.props['data-child'] === 'yes').length, 0,
     '崩溃后不应再渲染 children')
+})
+
+test('PushHint：所有日常状态统一同步，忙碌禁用，错误可读，无命令教学与快进死胡同', () => {
+  const { PushHint } = loadModule('./components/PushHint.js')
+  for (const state of ['ahead', 'behind', 'diverged', 'never-pushed']) {
+    let calls = 0
+    const props = { branch: 'main', sync: { state, ahead: 2, behind: 3 }, t: tKey, onSync: () => { calls += 1 }, onCleanup: () => {}, error: 'sync failed', busy: false }
+    const tree = renderComponent(PushHint, props)
+    const buttons = collect(tree, (node) => node.type === 'button')
+    eq(buttons.length, 1)
+    eq(textOf(buttons[0]), 'sync.run')
+    buttons[0].props.onClick()
+    eq(calls, 1)
+    eq(collect(tree, (node) => node.type === 'code').length, 0)
+    assert(!textOf(tree).includes('pull') && !textOf(tree).includes('diverged'))
+    const errors = collect(tree, (node) => node.props['data-dgp-sync-error'] === 'true')
+    eq(errors[0].props['aria-live'], 'polite')
+    const busyTree = renderComponent(PushHint, { ...props, busy: true })
+    const busyButton = collect(busyTree, (node) => node.type === 'button')[0]
+    eq(busyButton.props.disabled, true)
+    eq(textOf(busyButton), 'sync.running')
+    busyButton.props.onClick()
+    eq(calls, 1, 'busy 时回调也不可重入')
+  }
 })
 
 console.log('')

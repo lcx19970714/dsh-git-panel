@@ -21,9 +21,10 @@
  * 筛选时的展开规则：命中项必须看得见。所以只要筛选框非空，所有分组与目录
  * 一律按展开处理 —— 否则用户输入关键词，看到的却是一排折叠的分组标题。
  */
-import { h, useEffect, useMemo, useState } from '../platform.js'
+import { h, useEffect, useMemo, useRef, useState } from '../platform.js'
 import { Icon, StatusLetter } from '../ui/Icon.js'
 import { useTreeCursor } from '../ui/useTreeCursor.js'
+import { FileContextMenu } from '../ui/FileContextMenu.js'
 import { dirname, formatCount } from '../util/paths.js'
 import { ancestorsFor, buildGroupRows, buildListRows, countFilesUnder, filterEntries, groupChanges, groupActionOf, rowActionOf, rowDiscardKind } from '../util/changes.js'
 import { EmptyState, SkeletonRows } from './States.js'
@@ -34,6 +35,7 @@ export function ChangesList(props) {
     loading = false,
     selectedPath = null,
     onSelect,
+    onOpenFile,
     filter = '',
     collapsedGroups = {},
     onToggleGroup,
@@ -41,6 +43,8 @@ export function ChangesList(props) {
     untrackedMode = 'merge',
     onStage,
     onDiscard,
+    onInspectIgnore,
+    onIgnore,
     pendingPath = null,
     onStageGroup,
     pendingGroup = null,
@@ -53,6 +57,70 @@ export function ChangesList(props) {
   const [expanded, setExpanded] = useState(() => new Set())
   /** 退回确认：{ path, kind: 'revert'|'delete' }；同一时刻只展开一行。 */
   const [discard, setDiscard] = useState(null)
+  const [contextMenu, setContextMenu] = useState(null)
+  const [ignore, setIgnore] = useState(null)
+  const [inspectingPath, setInspectingPath] = useState(null)
+  const rootIdentity = status?.repoRoot ?? status?.rootPath ?? null
+  const latestRef = useRef(null)
+  latestRef.current = { rootIdentity, files }
+  const ignoreRequestRef = useRef(0)
+  const ignoreCancelRef = useRef(null)
+  const listRef = useRef(null)
+  useEffect(() => {
+    if (ignore !== null) ignoreCancelRef.current?.focus()
+  }, [ignore])
+
+  function stillCurrent(root, path, request) {
+    return ignoreRequestRef.current === request
+      && latestRef.current.rootIdentity === root
+      && latestRef.current.files.some((file) => file.path === path)
+  }
+
+  async function inspectIgnore(menu) {
+    const request = ++ignoreRequestRef.current
+    const root = rootIdentity
+    setInspectingPath(menu.path)
+    try {
+      const result = await onInspectIgnore(menu.path)
+      if (!stillCurrent(root, menu.path, request) || result === null || result === undefined) return
+      if (result.tracked === true) {
+        setDiscard(null)
+        setIgnore({ path: menu.path, group: menu.group, root, returnFocus: menu.returnFocus })
+      } else if (result.tracked === false) {
+        await onIgnore(menu.path, false)
+      }
+    } finally {
+      if (ignoreRequestRef.current === request) setInspectingPath(null)
+    }
+  }
+
+  async function runIgnore(stopTracking) {
+    if (ignore === null) return
+    const target = ignore
+    const request = ignoreRequestRef.current
+    const result = await onIgnore(target.path, stopTracking)
+    if (result?.ok !== true || ignoreRequestRef.current !== request || latestRef.current.rootIdentity !== target.root) return
+    setIgnore((previous) => previous === target ? null : previous)
+    if (target.returnFocus?.isConnected !== false) target.returnFocus?.focus()
+    else listRef.current?.focus()
+  }
+
+  useEffect(() => {
+    ignoreRequestRef.current += 1
+    setContextMenu(null)
+    setIgnore(null)
+    setInspectingPath(null)
+    return () => { ignoreRequestRef.current += 1 }
+  }, [rootIdentity])
+
+  useEffect(() => {
+    if (contextMenu !== null && !files.some((file) => file.path === contextMenu.path)) setContextMenu(null)
+    if (ignore !== null && !files.some((file) => file.path === ignore.path)) setIgnore(null)
+    if (inspectingPath !== null && !files.some((file) => file.path === inspectingPath)) {
+      ignoreRequestRef.current += 1
+      setInspectingPath(null)
+    }
+  }, [files, contextMenu, ignore, inspectingPath])
 
   /**
    * 确认后执行退回：动作由 Panel 做（它负责请求与刷新），这里只收起确认。
@@ -149,6 +217,24 @@ export function ChangesList(props) {
     setDiscard(null)
   }, [discard, files])
 
+  function openContextMenu(event, row, group, index, keyboard) {
+    event.preventDefault()
+    event.stopPropagation()
+    if (row.kind !== 'file' || typeof onInspectIgnore !== 'function' || typeof onIgnore !== 'function') return
+    const element = rowRefs.current[index]
+    if (element === null || element === undefined) return
+    const rect = element.getBoundingClientRect()
+    focusRow(index)
+    setContextMenu({
+      path: row.path,
+      group: group.key,
+      returnFocus: element,
+      keyboard,
+      anchorRect: keyboard ? rect : { left: event.clientX, top: event.clientY, bottom: event.clientY },
+      disabled: row.path.split('/').at(-1) === '.gitignore' || pendingPath === row.path || inspectingPath === row.path
+    })
+  }
+
   /* ------------------------------ 渲染 ------------------------------ */
 
   function renderRow(group, row, index) {
@@ -215,7 +301,7 @@ export function ChangesList(props) {
     // 「退回」是不可恢复的操作，所以它先展开一行确认（与分支删除同一套做法）。
     const action = rowActionOf(group.key)
     const discardKind = rowDiscardKind(entry, group.key)
-    const busy = pendingPath !== null && pendingPath === row.path
+    const busy = (pendingPath !== null && pendingPath === row.path) || inspectingPath === row.path
     const buttons = []
     if (discardKind !== null) {
       buttons.push(h('button', {
@@ -231,6 +317,7 @@ export function ChangesList(props) {
         onClick: (event) => {
           event.preventDefault()
           event.stopPropagation()
+          setIgnore(null)
           setDiscard({ path: row.path, kind: discardKind })
         }
       }, h(Icon, { name: 'discard', size: 14 })))
@@ -253,6 +340,37 @@ export function ChangesList(props) {
       }, h(Icon, { name: action === 'stage' ? 'plus' : 'minus', size: 14 })))
     }
     const actionArea = buttons.length === 0 ? null : h('div', { className: 'dgp-row-actions' }, buttons)
+    const ignoreConfirming = ignore !== null && ignore.root === rootIdentity && ignore.path === row.path && ignore.group === group.key
+    const ignoreArea = ignoreConfirming ? h('div', {
+      className: 'dgp-row-confirm',
+      'data-dgp-ignore-confirm': row.path,
+      onKeyDown: (event) => {
+        event.stopPropagation()
+        if (event.key === 'Escape') {
+          event.preventDefault()
+          setIgnore(null)
+          rowRefs.current[index]?.focus()
+        }
+      }
+    },
+    h('div', { className: 'dgp-row-confirm-text' },
+      h('strong', null, t('ignore.title', { path: row.path })),
+      h('div', null, t('ignore.trackedHint')),
+      h('div', null, t('ignore.keepHistoryHint'))),
+    h('div', { className: 'dgp-row-confirm-actions' },
+      h('button', {
+        type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'ghost',
+        disabled: busy, 'data-dgp-ignore-cancel': 'true', ref: ignoreCancelRef,
+        onClick: () => { setIgnore(null); rowRefs.current[index]?.focus() }
+      }, t('action.cancel')),
+      h('button', {
+        type: 'button', className: 'dgp-btn', 'data-size': 'sm', disabled: busy,
+        'data-dgp-ignore-run': 'rule', onClick: () => runIgnore(false)
+      }, t('ignore.onlyRule')),
+      h('button', {
+        type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-variant': 'danger', disabled: busy,
+        'data-dgp-ignore-run': 'stop-tracking', onClick: () => runIgnore(true)
+      }, t('ignore.stopTracking')))) : null
     const confirming = discard !== null && discard.path === row.path
     const confirmArea = confirming
       ? h('div', {
@@ -294,6 +412,19 @@ export function ChangesList(props) {
         ...common,
         'data-kind': 'file',
         'data-dgp-entry': 'file',
+        'aria-haspopup': typeof onInspectIgnore === 'function' ? 'menu' : undefined,
+        'aria-expanded': contextMenu?.path === row.path && contextMenu?.group === group.key ? 'true' : undefined,
+        title: t('row.openInFilesHint', { path: row.path }),
+        onContextMenu: (event) => openContextMenu(event, row, group, index, false),
+        onDoubleClick: () => onOpenFile(row.path),
+        onKeyDown: (event) => {
+          if (event.key === 'Enter' && event.shiftKey) {
+            event.preventDefault()
+            onOpenFile(row.path)
+          } else if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
+            openContextMenu(event, row, group, index, true)
+          }
+        },
         onClick: () => {
           focusRow(index)
           activateRow({ group: group.key, row })
@@ -304,7 +435,8 @@ export function ChangesList(props) {
       parent === '' ? null : h('span', { className: 'dgp-sub dgp-oneline' }, parent),
       counts.length === 0 ? null : h('span', { className: 'dgp-meta' }, counts)),
       actionArea),
-    confirmArea)
+    confirmArea,
+    ignoreArea)
   }
 
   function renderGroup(group) {
@@ -354,13 +486,30 @@ export function ChangesList(props) {
 
   const container = (children) => h('div', {
     className: 'dgp-list',
+    ref: listRef,
     role: 'tree',
     tabIndex: 0,
     'aria-label': t('mode.changes'),
     'data-dgp-list': 'changes',
     'data-view': view,
-    onKeyDown: handleKeyDown
-  }, children)
+    onKeyDown: (event) => {
+      if (event.target === event.currentTarget && (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey))) {
+        const item = flatRows[cursor]
+        if (item?.row.kind === 'file') openContextMenu(event, item.row, { key: item.group }, item.index, true)
+        return
+      }
+      handleKeyDown(event)
+    }
+  }, children,
+  contextMenu === null ? null : h(FileContextMenu, {
+    anchorRect: contextMenu.anchorRect,
+    returnFocus: contextMenu.returnFocus,
+    keyboard: contextMenu.keyboard,
+    disabled: contextMenu.disabled || pendingPath === contextMenu.path || inspectingPath === contextMenu.path,
+    onClose: () => setContextMenu(null),
+    onIgnore: () => inspectIgnore(contextMenu),
+    t
+  }))
 
   /* --- 没有 status：加载 / 空仓库 --- */
   if (status === null) {

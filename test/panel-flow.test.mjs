@@ -510,6 +510,7 @@ function createReconciler() {
     Component,
     useState,
     useRef,
+    useId: () => useRef('dgp-test-id').current,
     useMemo,
     useCallback,
     useEffect,
@@ -835,6 +836,7 @@ try {
 function loadBundle(storage) {
   let factory = null
   const timers = createFakeTimers()
+  const 事件监听 = new Map()
   const fakeWindow = {
     __ModuleLoader__: {
       load(definition) {
@@ -842,8 +844,12 @@ function loadBundle(storage) {
         factory = definition.factory
       }
     },
-    addEventListener() {},
-    removeEventListener() {},
+    addEventListener(类型, 回调) {
+      if (!事件监听.has(类型)) 事件监听.set(类型, new Set())
+      事件监听.get(类型).add(回调)
+    },
+    removeEventListener(类型, 回调) { 事件监听.get(类型)?.delete(回调) },
+    dispatchEvent(事件) { for (const 回调 of [...(事件监听.get(事件.type) ?? [])]) 回调(事件) },
     /** 「打开 Git 仓库」按钮走 window.open；测试里只记录，不真的开窗 */
     opened: [],
     openReturns: {}, // 置 null 可模拟「弹窗被拦截」
@@ -1806,6 +1812,45 @@ test('提交说明思考设置：默认关闭、开启和档位保存、重新�
   })
 })
 
+test('仓库扫描忽略设置：保存后更新仓库，可重新打开并清空', async () => {
+  const saved = []
+  const result = (roots, ignoredPaths) => sayOk({ projectRoot: PROJECT, roots, warnings: [], ignoredPaths })
+  const worktree = { ...ROOT, id: PROJECT + '/worktree-ai', path: PROJECT + '/worktree-ai', name: 'worktree-ai', kind: 'discovered' }
+  await withPanel({ routes: {
+    'project/resolve': () => result([ROOT, worktree], []),
+    status: () => sayOk(statusThree()),
+    'models/list': () => sayOk({ models: [], failed: [] }),
+    'settings/get': () => sayOk({ commitModel: null }),
+    'roots/ignore/set': (payload) => {
+      saved.push(payload)
+      return result(payload.paths.length > 0 ? [ROOT] : [ROOT, worktree], payload.paths)
+    }
+  } }, async (panel) => {
+    const control = (key) => panel.one((node) => isHost(node) && attr(node, 'data-dgp-settings') === key)
+    const open = () => click(panel.one((node) => isHost(node) && attr(node, 'data-action') === 'open-settings'))
+    const submit = () => panel.one((node) => isHost(node) && node.type === 'form' && typeof node.props.onSubmit === 'function').props.onSubmit({ preventDefault() {} })
+    await panel.flush()
+    open()
+    await panel.flush()
+    eq(control('ignored-paths').props.value, '')
+    control('ignored-paths').props.onChange({ target: { value: '  worktree-ai  \n\n' } })
+    await panel.flush()
+    await submit()
+    await panel.flush()
+    eq(saved[0], { projectRoot: PROJECT, paths: ['worktree-ai'] })
+    click(control('back'))
+    await panel.flush()
+    open()
+    await panel.flush()
+    eq(control('ignored-paths').props.value, 'worktree-ai')
+    control('ignored-paths').props.onChange({ target: { value: '' } })
+    await panel.flush()
+    await submit()
+    await panel.flush()
+    eq(saved[1], { projectRoot: PROJECT, paths: [] })
+  })
+})
+
 /* ================================================================== */
 /* 用例 2：点选 → diff 载荷 → diff 行                                  */
 /* ================================================================== */
@@ -2002,7 +2047,7 @@ test('用例 1F：记住的账号被删掉时回退到第一个，不崩', async
   })
 })
 
-test('用例 1A：文件模式没有仓库选择器，固定浏览项目根', async () => {
+test('用例 1A：直接打开文件 Tab 默认浏览项目根', async () => {
   const calls = []
   await withPanel({
     routes: {
@@ -2026,6 +2071,71 @@ test('用例 1A：文件模式没有仓库选择器，固定浏览项目根', as
     eq(calls[0].path, '', '根目录')
   })
 })
+
+test('双击仓库行显示该仓库根，普通单击只选中仓库', async () => {
+  await withPanel({ routes: {
+    'project/resolve': () => resolveOk([ROOT, ROOT_OTHER], PROJECT),
+    status: (payload) => sayOk({ ...statusThree(), repoRoot: payload.rootPath }),
+    'tree/list': () => sayOk({ entries: [{ name: 'src', type: 'dir' }], truncated: false })
+  } }, async (panel) => {
+    await panel.flush()
+    const repo = () => byAttr(panel.tree, 'data-dgp-repo', ROOT_OTHER.id)[0]
+    click(repo())
+    await panel.flush()
+    eq(attr(panel.class('dgp-root')[0], 'data-mode'), 'changes', '单击仍停在变更 Tab')
+    click(repo())
+    repo().props.onDoubleClick()
+    await panel.flush()
+
+    eq(attr(panel.class('dgp-root')[0], 'data-mode'), 'files', '双击打开文件 Tab')
+    eq(panel.router.all('tree/list').map((call) => call.payload), [{ rootPath: ROOT_OTHER.repoRoot, path: '' }], '仅列出双击的仓库根')
+    eq(attr(byAttr(panel.tree, 'data-dgp-row', 'dir')[0], 'data-dgp-path'), 'src', '显示该仓库的目录')
+    eq(panel.router.count('file/read'), 0, '打开仓库时不预览文件')
+  })
+})
+
+for (const root of [ROOT_OTHER, { ...ROOT, path: PROJECT + '/workspace' }]) {
+  test('双击变更文件展开所属 Git 根并预览内容：' + root.path, async () => {
+    const path = 'src/lib/new name.js'
+    const levels = {
+      '': [{ name: 'src', type: 'dir' }],
+      src: [{ name: 'lib', type: 'dir' }],
+      'src/lib': [{ name: 'new name.js', type: 'file' }]
+    }
+    const record = { ...fileText(), text: 'const fromCorrectRepo = true\n' }
+    await withPanel({ routes: {
+      'project/resolve': () => resolveOk([ROOT_PLAIN, root], ROOT_PLAIN.path),
+      status: () => sayOk({
+        ...statusThree(), repoRoot: root.repoRoot,
+        files: [file({ path, oldPath: 'old.js', status: 'R', staged: true })]
+      }),
+      diff: () => sayOk(diffText()),
+      'tree/list': (payload) => sayOk({ entries: levels[payload.path], truncated: false }),
+      'file/read': () => sayOk(record)
+    } }, async (panel) => {
+      await panel.flush()
+      const filter = () => panel.one((node) => isHost(node) && node.props.type === 'search')
+      filter().props.onChange({ target: { value: 'new name' } })
+      await panel.flush()
+      click(panel.fileRow(path))
+      await panel.flush()
+      eq(attr(panel.class('dgp-root')[0], 'data-mode'), 'changes', '单击继续查看 diff')
+      click(panel.fileRow(path))
+      panel.fileRow(path).props.onDoubleClick()
+      await panel.flush()
+
+      eq(attr(panel.class('dgp-root')[0], 'data-mode'), 'files', '双击打开文件 Tab')
+      eq(filter().props.value, '', '清除变更筛选')
+      eq(panel.router.all('tree/list').map((call) => call.payload), ['', 'src', 'src/lib'].map((dir) => ({ rootPath: root.repoRoot, path: dir })), '每级目录只读一次，使用 Git 根')
+      eq(byAttr(panel.tree, 'data-dgp-row', 'dir').map((row) => [attr(row, 'data-dgp-path'), attr(row, 'data-open')]), [['src', 'true'], ['src/lib', 'true']], '展开所有父目录')
+      const selected = panel.fileRow(path)
+      eq(attr(selected, 'aria-selected'), 'true', '选中新路径')
+      eq(attr(selected, 'data-cursor'), 'true', '游标跟随选中项')
+      eq(panel.router.all('file/read').map((call) => call.payload), [{ rootPath: root.repoRoot, path }], '读取所属仓库的工作区文件')
+      eq(panel.class('dgp-editor-input')[0]?.props.value, record.text, '编辑器显示文件内容')
+    })
+  })
+}
 
 test('用例 1B：点仓库行的分支名可以切换分支', async () => {
   const switches = []
@@ -2588,6 +2698,7 @@ test('用例 1I：账号可以改备注名、显示并复制令牌', async () =>
 
 test('用例 1J：选中远端仓库后，右侧显示代码概况与 issues / PR 数量', async () => {
   const detailCalls = []
+  const 合并查询 = []
   const payload = (fullName) => ({
     repo: {
       fullName, description: '演示仓库', language: 'TypeScript', private: false,
@@ -2625,6 +2736,10 @@ test('用例 1J：选中远端仓库后，右侧显示代码概况与 issues / P
       'remote/detail': (p) => {
         detailCalls.push(p)
         return sayOk(payload(p.fullName))
+      },
+      'remote/merged-pulls': (p) => {
+        合并查询.push(p)
+        return sayOk({ total: 1, items: [{ number: 8, title: '已合并 PR eight', author: 'alice', createdAt: '2026-01-01T00:00:00Z' }] })
       }
     }
   }, async (panel) => {
@@ -2644,6 +2759,15 @@ test('用例 1J：选中远端仓库后，右侧显示代码概况与 issues / P
     assert(textOf(issuesSection).includes('issue A'), '应列出最近 issue')
     assert(textOf(pullsSection).includes('PR three'), '应列出最近 PR')
     assert(textOf(panel.tree).includes('TypeScript'), '代码概况里应有语言')
+    const 标签 = (状态) => panel.one((node) => isHost(node) && attr(node, 'data-dgp-pull-tab') === 状态)
+    eq(标签('open').props['aria-selected'], true, '默认显示未合并')
+    eq(合并查询.length, 0, '未切换前不读历史合并 PR')
+    click(标签('merged')); await panel.flush()
+    eq(合并查询.length, 1)
+    assert(textOf(panel.tree).includes('已合并 PR eight'), '切换后显示已合并 PR')
+    assert(!textOf(panel.one((node) => isHost(node) && attr(node, 'data-dgp-section') === 'pulls')).includes('PR three'), '不能混用未合并列表')
+    click(标签('open')); await panel.flush()
+    assert(textOf(panel.tree).includes('PR three'), '可以切回未合并')
 
     // 点第二个仓库 → 重新拉详情
     click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-remote-item') === 'alice/tool'))
@@ -3963,9 +4087,9 @@ test('用例 1V2：分支从没推过时，提示只在左侧出现一处，表�
     // 同一句话只出现在一个地方：左栏那条常驻提示；表单只说明创建按钮为什么不可用
     const hints = panel.all((node) => isHost(node) && attr(node, 'data-dgp-sync') === 'never-pushed')
     eq(hints.length, 1, '同一屏只应出现一处同步提示，实际 ' + hints.length + ' 处')
-    assert(textOf(hints[0]).includes('还只在你电脑上'), '左栏要继续说人话：' + textOf(hints[0]))
-    eq(textOf(panel.one((node) => isHost(node) && attr(node, 'data-dgp-push-command') === 'true')),
-      'git push -u origin feat/x', '命令要带真实分支名')
+    assert(textOf(hints[0]).includes('尚未同步到远端'), '左栏要继续说人话：' + textOf(hints[0]))
+    eq(panel.one((node) => isHost(node) && attr(node, 'data-dgp-push-command') === 'true'), null,
+      '日常同步不再展示低层 push 命令')
 
     const blocked = panel.one((node) => isHost(node) && attr(node, 'data-dgp-pr') === 'blocked')
     assert(blocked !== null, '表单要说明创建按钮为什么不可用')
@@ -3987,8 +4111,8 @@ test('用例 1V3：从没推过 → 常驻提示带推送按钮；推完提示�
     await panel.flush()
     const hint = panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync') === 'never-pushed')
     assert(hint !== null, '分支没推到远端时应在变更页签常驻提示（创建完分支就能看到）')
-    assert(textOf(hint).includes('还只在你电脑上'), '要用大白话：' + textOf(hint))
-    assert(textOf(hint).includes('推完这里会自动消失'), '要告诉用户推完会怎样：' + textOf(hint))
+    assert(textOf(hint).includes('尚未同步到远端'), '要用大白话：' + textOf(hint))
+    assert(textOf(hint).includes('同步'), '要告诉用户推完会怎样：' + textOf(hint))
 
     // 在终端里推完之后：下一次 status 刷新（工具条「立即刷新」）提示就该消失
     sync = { state: 'synced', ahead: 0, behind: 0 }
@@ -3998,7 +4122,7 @@ test('用例 1V3：从没推过 → 常驻提示带推送按钮；推完提示�
   })
 })
 
-test('用例 1V4：提示条里点「推送到远端」就推完了，并给出成功确认', async () => {
+test('用例 1V4：提示条里点「同步」就推完了，并给出成功确认', async () => {
   let sync = SYNC_NEVER
   const pushes = []
   await withPanel({
@@ -4006,7 +4130,7 @@ test('用例 1V4：提示条里点「推送到远端」就推完了，并给出�
     routes: {
       'project/resolve': () => resolveOk([ROOT], PROJECT),
       status: () => sayOk(statusWithSync(sync)),
-      'branch/push': (payload) => {
+      'branch/sync': (payload) => {
         pushes.push(payload)
         sync = { state: 'synced', ahead: 0, behind: 0 }
         return sayOk({ branch: 'feat/x', head: 'abc1234', upstream: 'origin/feat/x', output: '' })
@@ -4014,18 +4138,18 @@ test('用例 1V4：提示条里点「推送到远端」就推完了，并给出�
     }
   }, async (panel) => {
     await panel.flush()
-    const run = panel.one((node) => isHost(node) && attr(node, 'data-dgp-push-run') === 'true')
+    const run = panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync-run') === 'true')
     assert(run !== null, '提示条里必须有推送按钮')
-    eq(textOf(run), '推送到远端')
+    eq(textOf(run), '同步')
 
     click(run)
     await panel.flush()
-    eq(pushes.length, 1, '应调用一次 branch/push')
+    eq(pushes.length, 1, '应调用一次 branch/sync')
     eq(pushes[0], { rootPath: PROJECT }, '只推当前仓库的当前分支')
     eq(panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync') !== undefined), null,
       '推成功后提示应立刻消失')
     const note = panel.one((node) => isHost(node) && attr(node, 'data-update-note') !== undefined)
-    assert(note !== null && textOf(note).includes('已推送'), '要有推送成功的确认：' + (note === null ? '(无)' : textOf(note)))
+    assert(note !== null && textOf(note).includes('已同步'), '要有推送成功的确认：' + (note === null ? '(无)' : textOf(note)))
   })
 })
 
@@ -4035,11 +4159,11 @@ test('用例 1V5：推送失败时把真实原因留在提示条里（不弹窗�
     routes: {
       'project/resolve': () => resolveOk([ROOT], PROJECT),
       status: () => sayOk(statusWithSync(SYNC_NEVER)),
-      'branch/push': () => sayFail('git-auth-failed', '远端拒绝了这次推送：这台机器上没有可用的 git 凭据。')
+      'branch/sync': () => sayFail('git-auth-failed', '远端拒绝了这次推送：这台机器上没有可用的 git 凭据。')
     }
   }, async (panel) => {
     await panel.flush()
-    click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-push-run') === 'true'))
+    click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync-run') === 'true'))
     await panel.flush()
     const error = panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync-error') === 'true')
     assert(error !== null, '失败原因要显示在提示条里')
@@ -4056,7 +4180,7 @@ test('用例 1V6：本地领先远端时，标题说清领先几个提交（仍�
     routes: {
       'project/resolve': () => resolveOk([ROOT], PROJECT),
       status: () => sayOk(statusWithSync(SYNC_AHEAD)),
-      'branch/push': (payload) => {
+      'branch/sync': (payload) => {
         pushes.push(payload)
         return sayOk({ branch: 'feat/x', head: 'abc1234', upstream: 'origin/feat/x', output: '' })
       }
@@ -4065,8 +4189,8 @@ test('用例 1V6：本地领先远端时，标题说清领先几个提交（仍�
     await panel.flush()
     const hint = panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync') === 'ahead')
     assert(hint !== null, '领先远端时要提示')
-    assert(textOf(hint).includes('本地还有 2 个提交没推到远端'), '标题要写清领先几个：' + textOf(hint))
-    eq(panel.one((node) => isHost(node) && attr(node, 'data-dgp-push-run') === 'true') !== null, true,
+    assert(textOf(hint).includes('待同步：2 个本地提交 / 0 个远端提交'), '标题要写清领先几个：' + textOf(hint))
+    eq(panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync-run') === 'true') !== null, true,
       '领先也走推送按钮')
     eq(panel.one((node) => isHost(node) && attr(node, 'data-dgp-cleanup-run') === true), null,
       '领先不是「远端已删除」，不应出现收尾按钮')
@@ -4092,7 +4216,7 @@ test('用例 1V7：远端分支已被删除时只给「收尾」，不给普通�
     const hint = panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync') === 'remote-deleted')
     assert(hint !== null, '远端分支被删时要提示（这是合并后最常见的情况）')
     assert(textOf(hint).includes('远端分支已被删除'), '标题要说清是远端被删了：' + textOf(hint))
-    eq(panel.one((node) => isHost(node) && attr(node, 'data-dgp-push-run') === 'true'), null,
+    eq(panel.one((node) => isHost(node) && attr(node, 'data-dgp-sync-run') === 'true'), null,
       '这里不能给普通推送按钮：推一次会把已合并的分支重建出来')
     eq(panel.one((node) => isHost(node) && attr(node, 'data-dgp-push-command') === 'true'), null,
       '也不该显示 push 命令')
@@ -4147,7 +4271,7 @@ test('用例 1V8：没有可作目标的远端分支时，生成与创建都不�
   })
 })
 
-test('用例 1V9：提交后自动推送默认开；设置里关掉之后提交不再推送', async () => {
+test('用例 1V9：提交后自动同步默认开；设置里关掉之后提交不再推送', async () => {
   const commits = []
   const pushes = []
   let sync = { state: 'synced', ahead: 0, behind: 0 }
@@ -4161,7 +4285,7 @@ test('用例 1V9：提交后自动推送默认开；设置里关掉之后提交�
         sync = { state: 'ahead', ahead: 1, behind: 0 }
         return sayOk({ head: 'def5678', subject: payload.message })
       },
-      'branch/push': (payload) => {
+      'branch/sync': (payload) => {
         pushes.push(payload)
         sync = { state: 'synced', ahead: 0, behind: 0 }
         return sayOk({ branch: 'feat/x', head: 'def5678', upstream: 'origin/feat/x', output: '' })
@@ -4181,14 +4305,14 @@ test('用例 1V9：提交后自动推送默认开；设置里关掉之后提交�
     click(submit())
     await panel.flush()
     eq(commits.length, 1, '应提交一次')
-    eq(pushes.length, 1, '默认「提交后自动推送」开着：提交成功后应自动推送一次')
+    eq(pushes.length, 1, '默认「提交后自动同步」开着：提交成功后应自动同步一次')
     eq(pushes[0], { rootPath: PROJECT })
 
     // 设置里关掉：选择立即生效并持久化
     click(panel.one((node) => isHost(node) && attr(node, 'data-action') === 'open-settings'))
     await panel.flush()
     const toggle = panel.one((node) => isHost(node) && attr(node, 'data-dgp-settings') === 'post-commit-push')
-    assert(toggle !== null, '设置页要有「提交后自动推送」')
+    assert(toggle !== null, '设置页要有「提交后自动同步」')
     eq(toggle.props.value, 'on', '默认是开')
     toggle.props.onChange({ target: { value: 'off' } })
     await panel.flush()
@@ -4202,7 +4326,7 @@ test('用例 1V9：提交后自动推送默认开；设置里关掉之后提交�
     click(submit())
     await panel.flush()
     eq(commits.length, 2, '第二次提交仍然成功')
-    eq(pushes.length, 1, '关掉之后提交不应再自动推送')
+    eq(pushes.length, 1, '关掉之后提交不应再自动同步')
   })
 })
 
@@ -4441,6 +4565,77 @@ test('用例 1X：没有 PR 时不显示状态卡；查询失败才显示错误�
   })
 })
 
+test('401 设置等待异步账号列表，刷新列表不重置已输入内容', async () => {
+  let releaseAccounts
+  let first = true
+  const account = { id: 'github:bob', provider: 'github', login: 'bob', label: 'work', providerLabel: 'GitHub' }
+  const listed = () => sayOk({ accounts: [account], providers: [{ id: 'github', label: 'GitHub', tokenUrl: 'https://github.com/settings/tokens/new' }] })
+  await withPanel({ routes: {
+    'project/resolve': () => resolveOk([ROOT], PROJECT), status: () => sayOk(statusThree()),
+    'pr/linked': () => sayFail('remote-auth-failed', 'HTTP 401 Bad credentials', { status: 401, accountId: account.id, provider: 'github' }),
+    'models/list': () => sayOk({ models: [], failed: [] }), 'settings/get': () => sayOk({ commitModel: null }),
+    'accounts/list': () => { if (!first) return listed(); first = false; return new Promise((resolve) => { releaseAccounts = resolve }) },
+    'accounts/update': () => sayOk({ account })
+  } }, async (panel) => {
+    const control = (key) => panel.one((n) => isHost(n) && attr(n, 'data-dgp-accounts') === key)
+    await panel.flush()
+    click(panel.one((n) => isHost(n) && attr(n, 'data-dgp-pr-card') === 'reauth')); await panel.flush()
+    eq(control('editor'), null, '账号尚未加载时不能编辑错误账号')
+    releaseAccounts(listed()); await panel.flush()
+    assert(control('reauth-section'), '账号到达后自动显示重新授权区域')
+    assert(control('edit-token'), '重新授权区域应显示目标账号令牌输入框')
+    control('edit-token').props.onChange({ target: { value: 'new-token' } }); await panel.flush()
+    click(control('reauth-provider-link')); await panel.flush()
+    eq(control('edit-token').props.value, 'new-token', '异步账号列表刷新不能清空已输入令牌')
+    assert(control('reauth-section'), '未提交前应保持重新授权区域')
+  })
+})
+
+for (const origin of ['changes', 'remote']) {
+  test('401 恢复闭环：' + origin + ' → 目标账号 → 失败留输入 → 成功重查来源', async () => {
+    let recovered = false
+    let attempts = 0
+    let reads = 0
+    let linkedQueries = 0
+    let repoQueries = 0
+    const target = { id: 'github:bob', provider: 'github', login: 'bob', label: '实际失败账号', providerLabel: 'GitHub' }
+    const failure = () => sayFail('remote-auth-failed', 'HTTP 401 Bad credentials', { status: 401, accountId: target.id, provider: 'github' })
+    await withPanel({ routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT), status: () => sayOk(statusThree()),
+      'models/list': () => sayOk({ models: [], failed: [] }), 'settings/get': () => sayOk({ commitModel: null }),
+      'accounts/list': () => sayOk({ accounts: [{ ...target, id: 'github:alice', login: 'alice', label: '另一个账号' }, target], providers: [{ id: 'github', label: 'GitHub' }] }),
+      'accounts/token': () => { reads++; return sayFail('unexpected', '不应读取令牌') },
+      'accounts/update': (payload) => {
+        eq(payload.id, target.id, '必须编辑实际失败账号，不是第一个或选中的账号')
+        attempts++
+        if (attempts === 1) return sayFail('remote-auth-failed', '验证失败')
+        recovered = true
+        return sayOk({ account: target })
+      },
+      'pr/linked': () => { linkedQueries++; return origin === 'changes' && !recovered ? failure() : sayOk({ linked: false }) },
+      'remote/repos': () => { repoQueries++; return origin === 'remote' && !recovered ? failure() : sayOk({ repos: [], hasMore: false }) }
+    } }, async (panel) => {
+      const control = (key) => panel.one((n) => isHost(n) && attr(n, 'data-dgp-accounts') === key)
+      await panel.flush()
+      if (origin === 'remote') { click(panel.all((n) => isHost(n) && hasClass(n, 'dgp-seg-btn'))[2]); await panel.flush() }
+      click(panel.one((n) => isHost(n) && attr(n, origin === 'changes' ? 'data-dgp-pr-card' : 'data-dgp-remote') === 'reauth'))
+      await panel.flush()
+      assert(control('reauth-section'), '应显示目标账号专用重新授权表单')
+      control('edit-token').props.onChange({ target: { value: 'test-replacement' } })
+      await panel.flush()
+      click(control('save-account')); await panel.flush()
+      eq(control('edit-token').props.value, 'test-replacement', '失败保留输入')
+      assert(panel.one((n) => isHost(n) && n.props.role === 'alert' && textOf(n).includes('验证失败')))
+      const before = origin === 'changes' ? linkedQueries : repoQueries
+      click(control('save-account')); await panel.flush()
+      eq(control('editor'), null, '成功返回来源')
+      assert((origin === 'changes' ? linkedQueries : repoQueries) > before, '成功后重新查询原始来源')
+      eq(reads, 0, '恢复流程不得读取旧令牌')
+      eq(attempts, 2, '只执行用户明确提交的请求')
+    })
+  })
+}
+
 test('用例 1R：没配 AI 审阅模型时，报错旁边有「去设置模型」入口', async () => {
   await withPanel({
     routes: {
@@ -4637,7 +4832,7 @@ test('用例 1v：多仓库时储存库列表列出全部，点另一个仓库�
   })
 })
 
-test('用例 1v2：可以在储存库里隐藏仓库，再展开「已隐藏」并取消隐藏', async () => {
+test('用例 1v2：右键隐藏主仓库，切换显示全部后用键盘取消隐藏', async () => {
   const hiddenCalls = []
   const unhiddenCalls = []
   let currentRoots = [ROOT, ROOT_OTHER]
@@ -4647,7 +4842,7 @@ test('用例 1v2：可以在储存库里隐藏仓库，再展开「已隐藏」�
       status: () => sayOk(statusThree()),
       'roots/hide': (payload) => {
         hiddenCalls.push(payload)
-        currentRoots = [{ ...ROOT }, { ...ROOT_OTHER, hidden: true }]
+        currentRoots = [{ ...ROOT, hidden: true }, ROOT_OTHER]
         return sayOk({ projectRoot: PROJECT, roots: currentRoots, warnings: [] })
       },
       'roots/unhide': (payload) => {
@@ -4663,38 +4858,50 @@ test('用例 1v2：可以在储存库里隐藏仓库，再展开「已隐藏」�
     eq(panel.all((node) => isHost(node) && attr(node, 'data-dgp-repo-hide') !== undefined).length, 0,
       '行内不应再有隐藏按钮')
 
-    // 从分支菜单里隐藏：先打开该仓库的分支菜单
-    click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-branch') === ROOT_OTHER.id))
+    const primary = (node) => isHost(node) && attr(node, 'data-dgp-repo') === ROOT.id
+    const wrap = (row) => panel.all((node) => hasClass(node, 'dgp-repo-wrap')).find((node) => node.children.includes(row))
+    const primaryRow = panel.one(primary)
+    const visibleFilter = () => panel.one((node) => attr(node, 'data-dgp-repolist-hidden') !== undefined)
+    eq(attr(visibleFilter(), 'aria-pressed'), false, '默认仅显示未隐藏')
+    wrap(primaryRow).props.onContextMenu({
+      target: { closest: () => primaryRow }, clientX: 120, clientY: 80,
+      preventDefault() {}, stopPropagation() {}
+    })
     await panel.flush()
-    eq(panel.all((node) => isHost(node) && attr(node, 'data-menu-key') === 'repo-hide').length, 1,
-      '分支菜单里应有「隐藏此仓库」')
+    eq(panel.all((node) => attr(node, 'data-menu-key') === 'repo-hide').length, 1, '主仓库右键菜单可隐藏')
+    eq(panel.class('dgp-branch-create').length, 0, '右键菜单不取分支、不展示创建表单')
     click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'repo-hide'))
     await panel.flush()
     eq(hiddenCalls.length, 1, '应调用一次 roots/hide')
-    eq(hiddenCalls[0], { projectRoot: PROJECT, path: ROOT_OTHER.path }, '隐藏载荷')
-    eq(panel.all((node) => isHost(node) && attr(node, 'data-dgp-repo') === ROOT_OTHER.id).length, 0,
-      '隐藏后那一行不再显示')
+    eq(hiddenCalls[0], { projectRoot: PROJECT, path: ROOT.path }, '隐藏载荷')
+    eq(panel.all(primary).length, 0, '隐藏后主仓库不再显示')
+    eq(attr(panel.one((node) => attr(node, 'data-dgp-repo') === ROOT_OTHER.id), 'data-active'), 'true', '自动选中下一个可用仓库')
 
     const toggle = panel.one((node) => isHost(node) && attr(node, 'data-dgp-repolist-hidden') !== undefined)
     assert(toggle !== null, '有隐藏仓库时应出现「显示已隐藏」开关')
     click(toggle)
     await panel.flush()
 
-    const hiddenRow = panel.one((node) => isHost(node) && attr(node, 'data-dgp-repo') === ROOT_OTHER.id)
+    eq(attr(visibleFilter(), 'aria-pressed'), true, '当前显示全部')
+    const hiddenRow = panel.one(primary)
     assert(hiddenRow !== null, '展开后能再次看到该行')
     eq(attr(hiddenRow, 'data-hidden'), 'true', '已隐藏的行带标记')
 
-    // 已隐藏的行：分支按钮仍可点开，菜单里是「取消隐藏」
-    click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-branch') === ROOT_OTHER.id))
+    keydown(wrap(hiddenRow), 'F10', { shiftKey: true, target: {
+      getBoundingClientRect: () => ({ left: 10, top: 20, bottom: 40 })
+    } })
     await panel.flush()
     eq(panel.all((node) => isHost(node) && attr(node, 'data-menu-key') === 'repo-unhide').length, 1,
       '已隐藏仓库的菜单里应有「取消隐藏」')
     click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'repo-unhide'))
     await panel.flush()
     eq(unhiddenCalls.length, 1, '应调用一次 roots/unhide')
-    eq(unhiddenCalls[0], { projectRoot: PROJECT, path: ROOT_OTHER.path }, '取消隐藏载荷')
-    eq(panel.all((node) => isHost(node) && attr(node, 'data-dgp-repolist-hidden') !== undefined).length, 0,
-      '没有隐藏仓库后开关消失')
+    eq(unhiddenCalls[0], { projectRoot: PROJECT, path: ROOT.path }, '取消隐藏载荷')
+    eq(attr(visibleFilter(), 'aria-pressed'), true, '没有隐藏仓库也保留显示模式')
+    eq(attr(panel.one(primary), 'data-hidden'), undefined, '取消隐藏后清除行标记')
+    click(visibleFilter())
+    await panel.flush()
+    eq(attr(visibleFilter(), 'aria-pressed'), false, '可以再次切回仅显示未隐藏')
   })
 })
 
@@ -4785,13 +4992,30 @@ test('用例 1w：变更列表的列表 / 树形两种显示方式，设置页�
   })
 })
 
-test('用例 1x：未跟踪文件可以并进未暂存，也可以单列一组（设置里切）', async () => {
+test('用例 1x：两种分组下未跟踪文件都显示为整篇新增', async () => {
+  const addedText = 'first line of the new file'
+  const addedDiff = { kind: 'text', newFile: true, stats: { adds: 1, dels: 0 }, hunks: [{
+    header: '@@ -0,0 +1 @@', oldStart: 0, oldLines: 0, newStart: 1, newLines: 1,
+    lines: [{ kind: 'add', newLine: 1, text: addedText }]
+  }] }
+  const assertNewFileDiff = async (panel) => {
+    click(panel.fileRow('app.js'))
+    await panel.flush()
+    const mark = panel.router.mark()
+    click(panel.fileRow('notes.txt'))
+    await panel.flush()
+    eq(panel.router.all('diff', mark).at(-1)?.payload.untracked, true, '未跟踪应按文件状态而非分组发请求')
+    const added = panel.one((node) => isHost(node) && hasClass(node, 'dgp-diff-text') && textOf(node) === addedText)
+    assert(added !== null, '右侧应显示新增文件内容')
+    assert(panel.text().includes('新增文件'), '右侧应标记为新增')
+  }
   await withPanel({
     routes: {
       'project/resolve': () => resolveOk([ROOT], PROJECT),
       status: () => sayOk(statusThree()),
       'models/list': () => sayOk({ models: [], failed: [] }),
-      'settings/get': () => sayOk({ commitModel: null })
+      'settings/get': () => sayOk({ commitModel: null }),
+      diff: (payload) => sayOk(payload.untracked ? addedDiff : { kind: 'empty', hunks: [], stats: { adds: 0, dels: 0 } })
     }
   }, async (panel) => {
     await panel.flush()
@@ -4803,6 +5027,7 @@ test('用例 1x：未跟踪文件可以并进未暂存，也可以单列一组�
     const unstaged = panel.one((node) => isHost(node) && attr(node, 'data-dgp-group') === 'unstaged')
     assert(findAll(unstaged, (node) => isHost(node) && attr(node, 'data-dgp-path') === 'notes.txt').length > 0,
       '未跟踪文件应出现在未暂存组里')
+    await assertNewFileDiff(panel)
     // 合并模式下这一组的批量按钮是「全部暂存」
     const stageAllButton = panel.one((node) => isHost(node) && attr(node, 'data-dgp-group-action') === 'stage-all')
     assert(stageAllButton !== null, '合并模式的未暂存组应是「全部暂存」')
@@ -4823,6 +5048,7 @@ test('用例 1x：未跟踪文件可以并进未暂存，也可以单列一组�
       '未跟踪组的批量按钮应只暂存新文件')
     eq(panel.all((node) => isHost(node) && attr(node, 'data-dgp-group-action') === 'stage-unstaged').length, 1,
       '未暂存组的批量按钮应只暂存已跟踪改动')
+    await assertNewFileDiff(panel)
   })
 })
 
@@ -4917,6 +5143,33 @@ test('用例 1y2：模型失败的错误提示换行显示，并给「去设置�
   })
 })
 
+for (const tracked of [false, true]) {
+  test('右键忽略文件：' + (tracked ? '已跟踪需确认保留本地停止跟踪' : '未跟踪直接写精确规则'), async () => {
+    const writes = []
+    await withPanel({ routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk(statusThree()),
+      'ignore/probe': () => sayOk({ path: 'app.js', tracked }),
+      'ignore/add': (payload) => { writes.push(payload); return sayOk({ path: payload.path, tracked, stoppedTracking: payload.stopTracking }) }
+    } }, async (panel) => {
+      await panel.flush()
+      const row = panel.fileRow('app.js')
+      row.props.onContextMenu({ preventDefault() {}, stopPropagation() {}, currentTarget: row, clientX: 120, clientY: 80 })
+      await panel.flush()
+      click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'ignore'))
+      await panel.flush()
+      if (tracked) {
+        eq(writes.length, 0, '已跟踪文件不能在确认前修改索引')
+        assert(panel.text().includes('历史提交'), '确认应说明不清理历史')
+        click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-ignore-run') === 'stop-tracking'))
+        await panel.flush()
+      }
+      eq(writes.length, 1, '只执行一次忽略')
+      eq(writes[0], { rootPath: PROJECT, path: 'app.js', stopTracking: tracked }, '忽略操作范围必须是当前单个文件')
+    })
+  })
+}
+
 test('用例 2a：点未暂存文件 → diff 载荷', async () => {
   const status = statusWithBoth()
   await withPanel({
@@ -4950,6 +5203,30 @@ test('用例 2a：点未暂存文件 → diff 载荷', async () => {
     for (const call of calls) eq(call.payload, expected, 'diff 载荷')
     // 注意：这里不再断言「选中行变绿」——缺陷 #1 让 status 在两次响应之间恒为 null，
     // 点选发生在骨架屏帧上，选中态与行永远不会同时出现（见 xfail 用例 4b）。
+  })
+})
+
+test('图片变更：只请求当前侧，暂存重命名才携带旧路径', async () => {
+  const status = statusWithBoth()
+  Object.assign(status.files[1], { path: 'new.PNG', oldPath: 'old.png', index: 'R', worktree: 'M', binary: true })
+  await withPanel({ routes: {
+    'project/resolve': () => resolveOk([ROOT], PROJECT),
+    status: () => sayOk(status),
+    'preview/read': () => sayOk({ before: { kind: 'oversized', size: 5242880 }, after: null })
+  } }, async (panel) => {
+    await panel.flush()
+    const mark = panel.router.mark()
+    for (const [scope, expected] of [
+      ['staged', { rootPath: PROJECT, path: 'new.PNG', scope: 'staged', oldPath: 'old.png' }],
+      ['unstaged', { rootPath: PROJECT, path: 'new.PNG', scope: 'unstaged' }]
+    ]) {
+      const group = byAttr(panel.tree, 'data-dgp-group', scope)[0]
+      click(findOne(group, (node) => isHost(node) && attr(node, 'data-dgp-path') === 'new.PNG' && attr(node, 'data-dgp-row') === 'file'))
+      await panel.flush()
+      eq(panel.router.all('preview/read', mark).at(-1)?.payload, expected, '图片请求的版本与路径')
+    }
+    eq(panel.router.count('diff', mark), 0, '图片不请求文本 diff')
+    assert(panel.text().includes('超过预览限制'), '显示超限状态')
   })
 })
 
@@ -5114,6 +5391,82 @@ test('文件树方向键跳过空目录提示和截断提示', async () => {
     keydown(list(), 'ArrowDown')
     await panel.flush()
     eq(attr(byAttr(panel.tree, 'data-cursor', 'true')[0], 'data-dgp-path'), 'app.js', '末行之后的截断提示不能获得游标')
+  })
+})
+
+test('文件模式中的 PDF 走预览接口，不走文本编辑器', async () => {
+  await withPanel({ routes: {
+    'project/resolve': () => resolveOk([ROOT], PROJECT),
+    status: () => sayOk(statusThree()),
+    'tree/list': () => sayOk({ entries: [{ name: 'report.PDF', type: 'file' }], truncated: false }),
+    'preview/read': () => sayOk({ before: null, after: { kind: 'oversized', size: 5242880 } })
+  } }, async (panel) => {
+    await panel.flush()
+    click(findOne(panel.tree, (node) => isHost(node) && hasClass(node, 'dgp-seg-btn') && textOf(node) === '文件'))
+    await panel.flush()
+    click(panel.fileRow('report.PDF'))
+    await panel.flush()
+    eq(panel.router.all('preview/read').at(-1)?.payload, { rootPath: PROJECT, path: 'report.PDF', scope: 'working' }, '文件模式读取工作区版本')
+    eq(panel.router.count('file/read'), 0, 'PDF 不进入文本编辑流程')
+    assert(panel.text().includes('工作区版本'), '显示预览版本标签')
+  })
+})
+
+for (const 类型 of ['file', 'dir']) {
+  for (const 触发 of ['pointer', 'F10', 'ContextMenu']) {
+    test('文件右键资源管理器：' + 类型 + '/' + 触发, async () => {
+      await withPanel({ routes: {
+        'project/resolve': () => resolveOk([ROOT], PROJECT),
+        status: () => sayOk(statusThree()),
+        'tree/list': () => sayOk({ entries: [{ name: 'target', type: 类型 }], truncated: false }),
+        'file/reveal': () => sayOk({ opened: true })
+      } }, async (panel) => {
+        await panel.flush()
+        click(panel.one((node) => isHost(node) && hasClass(node, 'dgp-seg-btn') && textOf(node) === '文件'))
+        await panel.flush()
+        const 行 = panel.one((node) => isHost(node) && attr(node, 'data-dgp-path') === 'target')
+        let 恢复次数 = 0
+        行.focus = () => { 恢复次数 += 1 }
+        const 事件 = { preventDefault() {}, stopPropagation() {}, currentTarget: 行, target: 行, clientX: 120, clientY: 80, key: 触发, shiftKey: 触发 === 'F10' }
+        if (触发 === 'pointer') 行.props.onContextMenu(事件)
+        else 行.props.onKeyDown(事件)
+        await panel.flush()
+        assert(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'reveal'), '菜单应出现')
+        eq(panel.router.count('file/read'), 0, '右键和菜单键不能打开预览')
+        eq(panel.router.count('preview/read'), 0, '右键和菜单键不能打开媒体预览')
+        eq(panel.router.count('tree/list'), 1, '目录菜单不能展开目录')
+        panel.window.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {}, stopPropagation() {} })
+        await panel.flush()
+        assert(!panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'reveal'), 'Escape关闭菜单')
+        eq(恢复次数, 1, 'Escape恢复到对应行')
+        const 当前行 = panel.one((node) => isHost(node) && attr(node, 'data-dgp-path') === 'target')
+        当前行.props.onContextMenu(事件)
+        await panel.flush()
+        click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'reveal'))
+        await panel.flush()
+        eq(panel.router.all('file/reveal').map((call) => call.payload), [{ rootPath: PROJECT, path: 'target' }], '菜单只打开当前根选中路径')
+        assert(!panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'reveal'), '动作关闭菜单')
+      })
+    })
+  }
+}
+
+test('文件资源管理器失败可见', async () => {
+  await withPanel({ routes: {
+    'project/resolve': () => resolveOk([ROOT], PROJECT), status: () => sayOk(statusThree()),
+    'tree/list': () => sayOk({ entries: [{ name: 'app.js', type: 'file' }], truncated: false }),
+    'file/reveal': () => ({ ok: false, error: { code: 'desktop-unavailable', message: '当前主机无法打开资源管理器', details: {} } })
+  } }, async (panel) => {
+    await panel.flush()
+    click(panel.one((node) => isHost(node) && hasClass(node, 'dgp-seg-btn') && textOf(node) === '文件'))
+    await panel.flush()
+    const 行 = panel.fileRow('app.js')
+    行.props.onContextMenu({ preventDefault() {}, stopPropagation() {}, clientX: 120, clientY: 80 })
+    await panel.flush()
+    click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'reveal'))
+    await panel.flush()
+    assert(panel.text().includes('当前主机无法打开资源管理器'), '显示实际错误')
+    assert(panel.one((node) => isHost(node) && attr(node, 'role') === 'alert'), '错误应可被辅助技术发现')
   })
 })
 
@@ -6283,6 +6636,156 @@ test('用例 3c：文件页签的手动刷新会清空目录缓存并重读', as
     await refreshViaMenu(panel)
     await panel.flush()
     assert(panel.router.count('tree/list') > before, '手动刷新应重读目录（否则外部新建的文件永远看不到）')
+  })
+})
+
+test('解决冲突保留本地内容导致index为空：刷新识别merge状态，用户可手动提交后同步', async () => {
+  let inProgress = null
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk({ ...statusWithSync({ state: 'diverged', ahead: 1, behind: 1 }), files: [], counts: { total: 0, staged: 0, unstaged: 0, untracked: 0, conflicted: 0 }, inProgress }),
+      commit: () => { inProgress = null; return sayOk({ head: 'abc1234', subject: 'resolve merge' }) },
+      'branch/sync': () => sayOk({ branch: 'main' })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    assert(panel.text().includes('没有可提交的改动'))
+    inProgress = 'merge'
+    await refreshViaMenu(panel)
+    assert(panel.text().includes('提交完成合并'), '只有inProgress变化也必须重渲染')
+    eq(panel.router.count('commit'), 0, '绝不自动完成合并')
+    byAttr(panel.tree, 'data-dgp-commit', 'input')[0].props.onChange({ target: { value: 'resolve merge' } })
+    await panel.flush()
+    const button = byAttr(panel.tree, 'data-dgp-commit', 'submit')[0]
+    eq(attr(button, 'disabled'), false, '空index的待完成merge允许显式提交')
+    eq(attr(button, 'aria-label'), '提交完成合并')
+    click(button)
+    await panel.flush()
+    eq(panel.router.count('commit'), 1)
+    eq(panel.router.count('branch/sync'), 1)
+    eq(panel.router.payloads('commit'), [{ rootPath: PROJECT, message: 'resolve merge' }])
+  })
+})
+
+test('提交在途切仓库：提交后只同步原仓库，不同步新选中的仓库', async () => {
+  let 完成提交
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT, ROOT_OTHER], PROJECT),
+      status: ({ rootPath }) => sayOk({ ...statusThree(), repoRoot: rootPath, branch: rootPath === PROJECT ? ROOT.branch : ROOT_OTHER.branch }),
+      commit: () => new Promise((resolve) => { 完成提交 = resolve }),
+      'branch/sync': () => sayOk({ branch: 'main' })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    byAttr(panel.tree, 'data-dgp-commit', 'input')[0].props.onChange({ target: { value: 'keep repository' } })
+    await panel.flush()
+    click(byAttr(panel.tree, 'data-dgp-commit', 'submit')[0])
+    await panel.flush()
+    click(byAttr(panel.tree, 'data-dgp-repo', ROOT_OTHER.id)[0])
+    await panel.flush()
+    byAttr(panel.tree, 'data-dgp-commit', 'input')[0].props.onChange({ target: { value: 'new repository draft' } })
+    await panel.flush()
+    完成提交(sayOk({ head: 'abc1234', subject: 'keep repository' }))
+    await panel.flush()
+    eq(panel.router.payloads('branch/sync'), [{ rootPath: PROJECT }])
+    eq(byAttr(panel.tree, 'data-dgp-commit', 'input')[0].props.value, 'new repository draft', '原仓库完成不能清空新仓库草稿')
+    assert(!textOf(byAttr(panel.tree, 'data-dgp-commit', 'status')[0]).includes('keep repository'), '原仓库成功提示不能串到新仓库')
+  })
+})
+
+for (const 状态 of ['ahead', 'behind', 'diverged', 'never-pushed']) {
+  test('同步主提示：' + 状态 + ' 只有一个同步按钮，连续点击只执行一次', async () => {
+    await withPanel({
+      storage: createFakeStorage(),
+      routes: {
+        'project/resolve': () => resolveOk([ROOT], PROJECT),
+        status: () => sayOk(statusWithSync({ state: 状态, ahead: 2, behind: 3 })),
+        'branch/sync': () => sayOk({ branch: 'main' })
+      }
+    }, async (panel) => {
+      await panel.flush()
+      const 按钮 = byAttr(panel.tree, 'data-dgp-sync-run', 'true')
+      eq(按钮.length, 1)
+      eq(textOf(按钮[0]), '同步')
+      assert(!panel.text().includes('只允许快进') && !panel.text().includes('已分叉'))
+      click(按钮[0])
+      click(按钮[0])
+      await panel.flush()
+      eq(panel.router.count('branch/sync'), 1)
+      eq(panel.router.count('branch/push'), 0)
+      eq(panel.router.count('branch/pull'), 0)
+      eq(panel.router.payloads('branch/sync'), [{ rootPath: PROJECT }])
+    })
+  })
+}
+
+for (const 错误码 of ['sync-conflict', 'dirty-worktree', 'git-auth-failed']) {
+  test('同步失败：' + 错误码 + ' 刷新真实工作区，不回退或自动重试', async () => {
+    let 已失败 = false
+    await withPanel({
+      storage: createFakeStorage(),
+      routes: {
+        'project/resolve': () => resolveOk([ROOT], PROJECT),
+        status: () => {
+          const value = statusWithSync({ state: 'diverged', ahead: 2, behind: 3 })
+          if (已失败 && 错误码 === 'sync-conflict') {
+            value.files = [file({ path: 'conflicted.js', conflicted: true, status: 'U' })]
+            value.counts = { total: 1, conflicted: 1, staged: 0, unstaged: 0, untracked: 0 }
+          }
+          return sayOk(value)
+        },
+        'branch/sync': () => { 已失败 = true; return sayFail(错误码, '真实网络错误') }
+      }
+    }, async (panel) => {
+      await panel.flush()
+      const mark = panel.router.mark()
+      click(byAttr(panel.tree, 'data-dgp-sync-run', 'true')[0])
+      await panel.flush()
+      assert(panel.router.count('status', mark) > 0, '失败后仍读取工作区')
+      assert(panel.router.count('roots/stats', mark) > 0, '失败后仍刷新汇总')
+      eq(panel.router.count('branch/sync'), 1, '没有自动重试')
+      eq(panel.router.count('branch/push') + panel.router.count('branch/pull'), 0, '没有降级裸推或快进拉取')
+      const error = textOf(byAttr(panel.tree, 'data-dgp-sync-error', 'true')[0])
+      if (错误码 === 'sync-conflict') {
+        assert(error.includes('解决冲突后提交，再同步'))
+        assert(panel.fileRow('conflicted.js') !== null, '冲突文件必须出现在变更列表')
+      } else if (错误码 === 'dirty-worktree') assert(error.includes('先提交'))
+      else assert(error.includes('真实网络错误'))
+      click(byAttr(panel.tree, 'data-dgp-sync-run', 'true')[0])
+      await panel.flush()
+      eq(panel.router.count('branch/sync'), 2, '只有用户再次点击才重执行')
+    })
+  })
+}
+
+test('首次提交成功但同步失败：保留提交成功结果，单独展示同步失败', async () => {
+  let 已提交 = false
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk({ ...statusWithSync(已提交 ? { state: 'ahead', ahead: 1, behind: 0 } : SYNC_NEVER), head: 已提交 ? 'abc1234' : null }),
+      commit: () => { 已提交 = true; return sayOk({ head: 'abc1234', subject: 'initial commit' }) },
+      'branch/sync': () => sayFail('git-auth-failed', '同步凭据失败')
+    }
+  }, async (panel) => {
+    await panel.flush()
+    byAttr(panel.tree, 'data-dgp-commit', 'input')[0].props.onChange({ target: { value: 'initial commit' } })
+    await panel.flush()
+    click(byAttr(panel.tree, 'data-dgp-commit', 'submit')[0])
+    await panel.flush()
+    eq(panel.router.count('commit'), 1)
+    eq(panel.router.count('branch/sync'), 1)
+    eq(panel.router.count('branch/push'), 0)
+    const result = byAttr(panel.tree, 'data-dgp-commit', 'status')[0]
+    eq(attr(result, 'data-tone'), 'info', '同步失败不把提交显示为失败')
+    assert(textOf(result).includes('initial commit'))
+    assert(textOf(byAttr(panel.tree, 'data-dgp-sync-error', 'true')[0]).includes('同步凭据失败'))
+    eq(byAttr(panel.tree, 'data-dgp-commit', 'input')[0].props.value, '')
   })
 })
 

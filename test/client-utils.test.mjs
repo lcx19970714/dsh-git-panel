@@ -24,6 +24,7 @@ const { openExternalUrl } = await import('../src/util/openUrl.js')
 const { copyText } = await import('../src/util/clipboard.js')
 const { formatDateTime } = await import('../src/util/time.js')
 const { zh, en } = await import('../src/i18n.js')
+const { createTerminalTextFilter } = await import('../src/util/terminal-text.js')
 
 let passed = 0
 async function check(name, fn) {
@@ -31,6 +32,15 @@ async function check(name, fn) {
   passed += 1
   console.log('  ✓ ' + name)
 }
+
+await check('PTY 文本过滤跨 chunk 的 ANSI/OSC 序列，保留 Unicode 与换行，不渲染 HTML', () => {
+  const 过滤 = createTerminalTextFilter()
+  assert.equal(过滤('\x1b[3'), '')
+  assert.equal(过滤('1m你好😀\x1b[0m\r\n'), '你好😀\n')
+  assert.equal(过滤('\x1b]0;标题'), '')
+  assert.equal(过滤('\x1b'), '')
+  assert.equal(过滤('\\<script>\ttext\x00'), '<script>\ttext')
+})
 
 /* ---------------------------------- openExternalUrl ---------------------------------- */
 

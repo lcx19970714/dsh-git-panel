@@ -78,6 +78,7 @@ import {
   remoteTrackingRefs,
   deleteBranch
 } from './host/git.js'
+import { 创建Python后端 } from './host/python.js'
 import { mergeBranches } from './host/branches.js'
 import { ignoreFile, probeIgnoreFile } from './host/ignore.js'
 import { generatePullText } from './host/pr-text.js'
@@ -137,6 +138,11 @@ export const ENDPOINTS = Object.freeze([
   'file/read',
   'file/reveal',
   'file/write',
+  'python/environments',
+  'python/start',
+  'python/poll',
+  'python/input',
+  'python/stop',
   'index/stage',
   'index/discard',
   'ignore/probe',
@@ -438,6 +444,10 @@ function notSyncedMessage(branch, sync) {
 /* ------------------------------------------------------------- 端点实现 */
 
 function createDispatcher(ctx) {
+  function Python调用(方法, 请求, signal) {
+    if (!Python后端) throw new GitError('python-unavailable', '当前主机未提供 subprocess 服务，无法运行 Python')
+    return Python后端[方法](请求, signal)
+  }
   /* project/resolve --------------------------------------------------- */
   async function projectResolve(request) {
     const cwd = await resolveProjectCwd(ctx, request)
@@ -1638,6 +1648,11 @@ function createDispatcher(ctx) {
     'file/read': (request, signal) => fileRead(request, signal),
     'file/reveal': (request, signal) => 显示文件(request, signal),
     'file/write': (request, signal) => fileWrite(request, signal),
+    'python/environments': (请求, signal) => Python调用('environments', 请求, signal),
+    'python/start': (请求, signal) => Python调用('start', 请求, signal),
+    'python/poll': (请求) => Python调用('poll', 请求),
+    'python/input': (请求) => Python调用('input', 请求),
+    'python/stop': (请求) => Python调用('stop', 请求),
     'index/stage': (request, signal) => indexStage(request, signal),
     'index/discard': (request, signal) => indexDiscard(request, signal),
     'ignore/probe': (request, signal) => fileIgnore(request, signal, true),
@@ -1742,6 +1757,16 @@ function createHandler(ctx) {
  * 然后在回调里为每个 endpoint 注册一条精确 Fetch 路由。
  */
 export function apply(ctx) {
+  ctx.inject(['subprocess'], (scope) => {
+    scope.effect(() => {
+      const 后端 = 创建Python后端(scope.subprocess)
+      Python后端 = 后端
+      return async () => {
+        if (Python后端 === 后端) Python后端 = null
+        await 后端.dispose()
+      }
+    }, `${name}: Python terminal sessions`)
+  })
   // LLM 服务只用于「生成提交说明」：单独注入并留住引用，
   // 这样 profile 没挂 llm 时面板其余功能照常可用，缺失只会在生成时报明确错误。
   ctx.inject(['llm'], (scope) => {
@@ -1790,6 +1815,7 @@ export function apply(ctx) {
 
 /* ------------------------------------------------- 路由注册（进程内单例） */
 
+let Python后端 = null
 let routeRefs = 0
 let routeDisposers = []
 /** 宿主注入的 LLM 服务；未挂载时为 null（生成时报 no-llm）。 */

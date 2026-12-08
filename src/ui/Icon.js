@@ -20,6 +20,9 @@ const ICONS = {
   'chevron-right': ['m9 6 6 6-6 6'],
   'chevron-left': ['m15 6-6 6 6 6'],
   'chevron-down': ['m6 9 6 6 6-6'],
+  play: ['m8 4 12 8-12 8z'],
+  stop: ['M5 5h14v14H5z'],
+  debug: ['M8 8h8v9a4 4 0 0 1-8 0z', 'M9 8V6a3 3 0 0 1 6 0v2', 'M3 10h5m8 0h5M3 16h5m8 0h5M5 4l4 4m6 0 4-4'],
   refresh: ['M20 12a8 8 0 1 1-2.34-5.66', 'M20 4v4h-4'],
   'git-branch': [
     'M6 3v12',

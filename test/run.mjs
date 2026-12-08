@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 
 const SUITES = [
+  { name: 'python', file: 'python.test.mjs', args: [] },
   { name: 'paths', file: 'paths.test.mjs', args: [] },
   { name: 'remote', file: 'remote.test.mjs', args: [] },
   { name: 'diff', file: 'diff.test.mjs', args: [] },

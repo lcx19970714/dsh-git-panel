@@ -16,6 +16,7 @@ import { h, useMemo, useRef } from '../platform.js'
 import { basename, dirname } from '../util/paths.js'
 import { formatClock } from '../util/time.js'
 import { Icon } from '../ui/Icon.js'
+import { PythonRunner } from './PythonRunner.js'
 import { EmptyState, ErrorState, InlineNote, LoadingState } from './States.js'
 
 /** 行号最多画这么多行：再多就不画（textarea 自身仍然可以编辑整篇）。 */
@@ -281,6 +282,11 @@ export function FileEditor(props) {
   return h('div', {
     className: 'dgp-viewer dgp-viewer-editor',
     'data-editable': editable ? 'true' : 'false'
-  }, head, conflictBar, saveErrorBar, body)
+  }, head, conflictBar, saveErrorBar,
+  kind === 'text' && /\.py$/i.test(relPath) && props.rootPath
+    ? h(PythonRunner, { key: props.rootPath + ':' + relPath, rootPath: props.rootPath, path: relPath,
+      hash: props.hash, dirty, busy, t })
+    : null,
+  body)
 }
 

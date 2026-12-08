@@ -91,6 +91,12 @@ function withTimeout(options, timeoutMs) {
   return { ...(options ?? {}), timeoutMs: options?.timeoutMs ?? timeoutMs }
 }
 
+export const pythonEnvironments = (payload, options) => call('python/environments', payload, options)
+export const startPython = (payload, options) => call('python/start', payload, options)
+export const pollPython = (payload, options) => call('python/poll', payload, options)
+export const inputPython = (payload, options) => call('python/input', payload, options)
+export const stopPython = (payload, options) => call('python/stop', payload, options)
+
 /* ============================ 具体端点 ============================ */
 
 /** 解析项目的 git 根（primary / 浏览根 / discovered / extra）。 */

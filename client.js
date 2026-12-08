@@ -1,6 +1,6 @@
 /* eslint-disable */
 /* 由 build/build-client.mjs 从 src/ 生成，请勿手工编辑。 */
-/* 模块: 48 个 */
+/* 模块: 50 个 */
 window.__ModuleLoader__.load({
   id: "dsh-git-panel",
   factory: (require) => {
@@ -1443,6 +1443,17 @@ window.__ModuleLoader__.load({
          ================================================================== */
 
       .dgp-viewer-editor { display: flex; flex-direction: column; min-height: 0; }
+      .dgp-python { flex: none; min-width: 0; max-height: 50%; overflow: auto; border-bottom: .5px solid var(--dsw-alias-border-primary); }
+      .dgp-python-label { flex: none; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+      .dgp-python-console { min-width: 0; }
+      .dgp-python-toolbar, .dgp-python-debug, .dgp-python-input { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+      .dgp-python-toolbar .dgp-btn { min-width: 28px; min-height: 28px; }
+      .dgp-python-environment { flex: 1 1 180px; min-width: 0; max-width: 100%; height: 28px; }
+      .dgp-python-note { padding: 2px 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+      .dgp-python-error { padding: 4px 8px; font-size: 12px; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+      .dgp-python-output { margin: 4px 8px; padding: 8px; max-height: 180px; min-height: 48px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--ds-font-family-code); font-size: 12px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-module-platform); }
+      .dgp-python-input .dgp-input { flex: 1; min-width: 80px; }
+      .dgp-python input:focus-visible, .dgp-python select:focus-visible, .dgp-python pre:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
 
       .dgp-editor {
         display: flex;
@@ -2129,6 +2140,32 @@ window.__ModuleLoader__.load({
       const NS = 'dshGitPanel'
 
       const zh = {
+        'python.interpreter': 'Python 解释器',
+        'python.discovering': '正在识别 Python 环境…',
+        'python.choose': '选择 Python 解释器',
+        'python.venv': '虚拟环境',
+        'python.system': '本机环境',
+        'python.refresh': '重新识别环境',
+        'python.run': '运行 Python 文件',
+        'python.debug': '调试 Python 文件（pdb）',
+        'python.stop': '停止 Python',
+        'python.saveFirst': '请先保存文件，再运行或调试。',
+        'python.missing': '未发现 Python 解释器。请创建项目虚拟环境，或将本机 Python 加入 PATH，再重新识别。',
+        'python.selectionMissing': '先前选择的解释器已不存在，请明确选择新的解释器。',
+        'python.starting': '正在验证环境并启动…',
+        'python.stopping': '正在停止…',
+        'python.running': '运行中',
+        'python.exited': '已结束 · 退出码 {code}',
+        'python.closeStops': '关闭此文件即停止',
+        'python.pdb': 'pdb 调试 · 断点：b 行号 · 查看变量：p 表达式',
+        'python.continue': '继续',
+        'python.next': '单步跳过',
+        'python.step': '单步进入',
+        'python.return': '跳出函数',
+        'python.truncated': '输出过长，仅显示最近部分。',
+        'python.output': 'Python 输出',
+        'python.input': '标准输入或 pdb 命令',
+        'python.send': '发送',
         'toolbar.checkUpdates': '检查插件更新',
         'toolbar.openRemote': '打开 Git 仓库',
         'toolbar.refreshNow': '立即刷新',
@@ -2720,6 +2757,32 @@ window.__ModuleLoader__.load({
       }
 
       const en = {
+        'python.interpreter': 'Python interpreter',
+        'python.discovering': 'Discovering Python…',
+        'python.choose': 'Select Python interpreter',
+        'python.venv': 'Virtual environment',
+        'python.system': 'System environment',
+        'python.refresh': 'Discover environments again',
+        'python.run': 'Run Python file',
+        'python.debug': 'Debug Python file (pdb)',
+        'python.stop': 'Stop Python',
+        'python.saveFirst': 'Save this file before running or debugging.',
+        'python.missing': 'No Python interpreter found. Create a project virtual environment or add Python to PATH, then refresh.',
+        'python.selectionMissing': 'The selected interpreter no longer exists. Select another interpreter explicitly.',
+        'python.starting': 'Validating interpreter and starting…',
+        'python.stopping': 'Stopping…',
+        'python.running': 'Running',
+        'python.exited': 'Exited · code {code}',
+        'python.closeStops': 'Closing this file stops the process',
+        'python.pdb': 'pdb · Breakpoint: b line · Inspect: p expression',
+        'python.continue': 'Continue',
+        'python.next': 'Step over',
+        'python.step': 'Step into',
+        'python.return': 'Step out',
+        'python.truncated': 'Output limit reached; showing the most recent output.',
+        'python.output': 'Python output',
+        'python.input': 'Standard input or pdb command',
+        'python.send': 'Send',
         'toolbar.checkUpdates': 'Check plugin updates',
         'toolbar.openRemote': 'Open Git repository',
         'toolbar.refreshNow': 'Refresh now',
@@ -3527,6 +3590,9 @@ window.__ModuleLoader__.load({
         'chevron-right': ['m9 6 6 6-6 6'],
         'chevron-left': ['m15 6-6 6 6 6'],
         'chevron-down': ['m6 9 6 6 6-6'],
+        play: ['m8 4 12 8-12 8z'],
+        stop: ['M5 5h14v14H5z'],
+        debug: ['M8 8h8v9a4 4 0 0 1-8 0z', 'M9 8V6a3 3 0 0 1 6 0v2', 'M3 10h5m8 0h5M3 16h5m8 0h5M5 4l4 4m6 0 4-4'],
         refresh: ['M20 12a8 8 0 1 1-2.34-5.66', 'M20 4v4h-4'],
         'git-branch': [
           'M6 3v12',
@@ -6247,6 +6313,8 @@ window.__ModuleLoader__.load({
           const draft = draftsRootRef.current === browsePath ? drafts.get(path) : undefined
           const conflict = saveState.conflict !== null && saveState.conflict.path === path ? saveState.conflict : null
           rightPane = h(FileEditor, {
+            rootPath: browsePath,
+            hash: draft?.hash ?? read?.record?.hash,
             record: read?.record ?? null,
             // 编辑器显示的是草稿内容；草稿还没有时退回磁盘内容
             text: draft === undefined ? null : draft.text,
@@ -7243,6 +7311,12 @@ window.__ModuleLoader__.load({
         return { ...(options ?? {}), timeoutMs: options?.timeoutMs ?? timeoutMs }
       }
 
+      const pythonEnvironments = (payload, options) => call('python/environments', payload, options)
+      const startPython = (payload, options) => call('python/start', payload, options)
+      const pollPython = (payload, options) => call('python/poll', payload, options)
+      const inputPython = (payload, options) => call('python/input', payload, options)
+      const stopPython = (payload, options) => call('python/stop', payload, options)
+
       /* ============================ 具体端点 ============================ */
 
       /** 解析项目的 git 根（primary / 浏览根 / discovered / extra）。 */
@@ -7592,7 +7666,7 @@ window.__ModuleLoader__.load({
         return t('error.generic', { message })
       }
 
-      Object.assign(exports, { call, resolveProject, readStatus, readDiff, readPreview, readFile, revealFile, fetchRemote, writeFile, stageFile, probeIgnoreFile, ignoreFile, discardFile, stageGroup, listAccounts, addAccount, updateAccount, readAccountToken, removeAccount, listRemoteRepos, remoteDetail, remoteMergedPulls, remotePullCounts, remotePull, remotePullReview, remotePullTest, remotePullFile, remotePullAiReview, remotePullPrepareReview, remotePullSessionReview, remotePullCloneForReview, remotePullState, remotePullComment, remotePullPass, remotePullMerge, cloneRemoteRepo, hideRoot, unhideRoot, setRootIgnores, rootStats, listBranches, remoteBranches, deleteLocalBranch, deleteRemoteBranch, trackBranch, switchBranch, createBranch, syncBranch, pushBranch, cleanupBranch, commitChanges, commitMessage, prPrepare, pullBranch, pluginInfo, pluginUpdate, prLinked, prGenerate, prCreate, listModels, readSettings, writeSettings, listDirectory, addRoot, removeRoot, describeError });
+      Object.assign(exports, { call, pythonEnvironments, startPython, pollPython, inputPython, stopPython, resolveProject, readStatus, readDiff, readPreview, readFile, revealFile, fetchRemote, writeFile, stageFile, probeIgnoreFile, ignoreFile, discardFile, stageGroup, listAccounts, addAccount, updateAccount, readAccountToken, removeAccount, listRemoteRepos, remoteDetail, remoteMergedPulls, remotePullCounts, remotePull, remotePullReview, remotePullTest, remotePullFile, remotePullAiReview, remotePullPrepareReview, remotePullSessionReview, remotePullCloneForReview, remotePullState, remotePullComment, remotePullPass, remotePullMerge, cloneRemoteRepo, hideRoot, unhideRoot, setRootIgnores, rootStats, listBranches, remoteBranches, deleteLocalBranch, deleteRemoteBranch, trackBranch, switchBranch, createBranch, syncBranch, pushBranch, cleanupBranch, commitChanges, commitMessage, prPrepare, pullBranch, pluginInfo, pluginUpdate, prLinked, prGenerate, prCreate, listModels, readSettings, writeSettings, listDirectory, addRoot, removeRoot, describeError });
 
     });
     __define("./components/RepoList.js", (exports, module) => {
@@ -10846,6 +10920,7 @@ window.__ModuleLoader__.load({
       const { basename, dirname } = __m("./util/paths.js");
       const { formatClock } = __m("./util/time.js");
       const { Icon } = __m("./ui/Icon.js");
+      const { PythonRunner } = __m("./components/PythonRunner.js");
       const { EmptyState, ErrorState, InlineNote, LoadingState } = __m("./components/States.js");
 
       /** 行号最多画这么多行：再多就不画（textarea 自身仍然可以编辑整篇）。 */
@@ -11111,7 +11186,12 @@ window.__ModuleLoader__.load({
         return h('div', {
           className: 'dgp-viewer dgp-viewer-editor',
           'data-editable': editable ? 'true' : 'false'
-        }, head, conflictBar, saveErrorBar, body)
+        }, head, conflictBar, saveErrorBar,
+        kind === 'text' && /\.py$/i.test(relPath) && props.rootPath
+          ? h(PythonRunner, { key: props.rootPath + ':' + relPath, rootPath: props.rootPath, path: relPath,
+            hash: props.hash, dirty, busy, t })
+          : null,
+        body)
       }
 
 
@@ -11166,6 +11246,239 @@ window.__ModuleLoader__.load({
       }
 
       Object.assign(exports, { formatClock, formatDateTime });
+
+    });
+    __define("./components/PythonRunner.js", (exports, module) => {
+      const { h, useEffect, useRef, useState } = __m("./platform.js");
+      const api = __m("./api.js");
+      const { Icon } = __m("./ui/Icon.js");
+      const { createTerminalTextFilter } = __m("./util/terminal-text.js");
+
+      // 用户的显式选择按工作区保留；自动选择由宿主的发现顺序决定。
+      const 解释器选择 = new Map()
+      const 输出上限 = 262144
+
+      function PythonRunner({ rootPath, path, hash, dirty, busy, t }) {
+        const [环境, 设置环境] = useState(null)
+        const [解释器, 设置解释器] = useState('')
+        const [错误, 设置错误] = useState(null)
+        const [发现次数, 设置发现次数] = useState(0)
+        const [启动中, 设置启动中] = useState(false)
+        const [任务, 设置任务] = useState(null)
+        const [输出, 设置输出] = useState('')
+        const [已截断, 设置已截断] = useState(false)
+        const [输入, 设置输入] = useState('')
+        const [发送中, 设置发送中] = useState(false)
+        const [停止中, 设置停止中] = useState(false)
+        const 存活 = useRef(true)
+        const 当前任务 = useRef(null)
+        const 操作锁 = useRef(false)
+        const 输出节点 = useRef(null)
+        const 输出偏移 = useRef(0)
+        const 输出过滤 = useRef(createTerminalTextFilter())
+        const 文案 = useRef(t)
+        文案.current = t
+
+        useEffect(() => {
+          存活.current = true
+          return () => {
+            存活.current = false
+            // 关闭文件/离开页面即结束它的进程；不留下失去控制入口的后台脚本。
+            if (当前任务.current !== null) {
+              api.stopPython({ rootPath, id: 当前任务.current }).catch((error) => {
+                console.error('[dsh-git-panel] Python stop failed', error)
+              })
+            }
+          }
+        }, [rootPath, path])
+
+        useEffect(() => {
+          const 控制器 = new AbortController()
+          设置环境(null)
+          设置错误(null)
+          api.pythonEnvironments({ rootPath, path }, { signal: 控制器.signal }).then((结果) => {
+            if (控制器.signal.aborted) return
+            设置环境(结果.environments)
+            const 已选 = 解释器选择.get(rootPath)
+            设置解释器(已选 ?? 结果.selectedId ?? '')
+            if (已选 !== undefined && !结果.environments.some((项) => 项.id === 已选)) {
+              设置错误(文案.current('python.selectionMissing'))
+            }
+          }).catch((error) => {
+            if (!控制器.signal.aborted) 设置错误(api.describeError(error, 文案.current))
+          })
+          return () => 控制器.abort()
+        }, [rootPath, path, 发现次数])
+
+        useEffect(() => {
+          if (任务 === null || 任务.state !== 'running') return
+          const 控制器 = new AbortController()
+          let 定时器
+          let 偏移 = 输出偏移.current
+          async function 读取() {
+            try {
+              const 结果 = await api.pollPython({ rootPath, id: 任务.id, offset: 偏移 }, { signal: 控制器.signal })
+              if (控制器.signal.aborted) return
+              偏移 = 结果.nextOffset
+              输出偏移.current = 偏移
+              const 新文本 = 输出过滤.current(结果.output)
+              设置输出((原文) => {
+                const 合并 = 原文 + 新文本
+                if (合并.length > 输出上限) 设置已截断(true)
+                return 合并.slice(-输出上限)
+              })
+              if (结果.truncated) 设置已截断(true)
+              if (结果.state !== 'running') {
+                当前任务.current = null
+                设置任务((原值) => ({ ...原值, ...结果 }))
+                if (结果.error) 设置错误(结果.error)
+              } else {
+                定时器 = setTimeout(读取, 250)
+              }
+            } catch (error) {
+              if (!控制器.signal.aborted) 设置错误(api.describeError(error, 文案.current))
+            }
+          }
+          读取()
+          return () => { 控制器.abort(); clearTimeout(定时器) }
+        }, [任务?.id, 任务?.state, rootPath, 发现次数])
+
+        useEffect(() => {
+          if (输出节点.current !== null) 输出节点.current.scrollTop = 输出节点.current.scrollHeight
+        }, [输出])
+
+        async function 启动(mode) {
+          if (操作锁.current || 当前任务.current !== null || dirty || busy) return
+          操作锁.current = true
+          设置启动中(true)
+          设置错误(null)
+          try {
+            const 结果 = await api.startPython({ rootPath, path, interpreterId: 解释器, mode, expectedHash: hash })
+            if (!存活.current) {
+              await api.stopPython({ rootPath, id: 结果.id })
+              return
+            }
+            当前任务.current = 结果.id
+            输出偏移.current = 0
+            输出过滤.current = createTerminalTextFilter()
+            设置输出('')
+            设置已截断(false)
+            设置任务({ ...结果, state: 'running' })
+          } catch (error) {
+            if (存活.current) 设置错误(api.describeError(error, 文案.current))
+          } finally {
+            操作锁.current = false
+            if (存活.current) 设置启动中(false)
+          }
+        }
+
+        async function 发送(data, 清空输入 = false) {
+          if (发送中 || 当前任务.current === null) return
+          设置发送中(true)
+          try {
+            await api.inputPython({ rootPath, id: 当前任务.current, data })
+            if (存活.current && 清空输入) 设置输入('')
+          } catch (error) {
+            if (存活.current) 设置错误(api.describeError(error, 文案.current))
+          } finally {
+            if (存活.current) 设置发送中(false)
+          }
+        }
+
+        async function 停止() {
+          设置停止中(true)
+          try {
+            await api.stopPython({ rootPath, id: 当前任务.current })
+            // 仍由 poll 读取末尾输出和真实退出码。
+          } catch (error) {
+            if (存活.current) 设置错误(api.describeError(error, 文案.current))
+          } finally {
+            if (存活.current) 设置停止中(false)
+          }
+        }
+
+        const 运行中 = 任务?.state === 'running'
+        const 可启动 = !启动中 && !运行中 && !dirty && !busy && hash && 环境?.some((项) => 项.id === 解释器)
+        const 按钮 = (动作, 图标, 文案, 回调, 禁用) => h('button', {
+          type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-action': 动作,
+          title: 文案, 'aria-label': 文案, onClick: 回调, disabled: 禁用
+        }, h(Icon, { name: 图标, size: 14 }))
+
+        return h('div', { className: 'dgp-python', 'data-role': 'python-runner' },
+          h('div', { className: 'dgp-python-toolbar' },
+            h('span', { className: 'dgp-python-label' }, 'Python'),
+            h('select', {
+              className: 'dgp-select dgp-python-environment', 'aria-label': t('python.interpreter'),
+              value: 解释器, disabled: 环境 === null || 运行中 || 启动中,
+              title: 环境?.find((项) => 项.id === 解释器)?.path,
+              onChange: (event) => {
+                const id = event.target.value
+                设置解释器(id)
+                解释器选择.set(rootPath, id)
+                设置错误(null)
+              }
+            },
+            h('option', { value: '', disabled: true }, t(环境 === null ? 'python.discovering' : 'python.choose')),
+            环境?.map((项) => h('option', { key: 项.id, value: 项.id },
+              t(项.kind === 'venv' ? 'python.venv' : 'python.system') + ' · Python ' + 项.version + ' · ' + 项.path))),
+            按钮('python-refresh', 'refresh', t('python.refresh'), () => 设置发现次数((次数) => 次数 + 1), 启动中 || 运行中),
+            按钮('python-run', 'play', t('python.run'), () => 启动('run'), !可启动),
+            按钮('python-debug', 'debug', t('python.debug'), () => 启动('debug'), !可启动),
+            运行中 ? 按钮('python-stop', 'stop', t('python.stop'), 停止, 停止中) : null),
+          启动中 || 停止中 ? h('div', { className: 'dgp-python-note', role: 'status' }, t(启动中 ? 'python.starting' : 'python.stopping')) : null,
+          dirty ? h('div', { className: 'dgp-python-note' }, t('python.saveFirst')) : null,
+          环境?.length === 0 ? h('div', { className: 'dgp-python-note' }, t('python.missing')) : null,
+          错误 === null ? null : h('div', { className: 'dgp-python-error', role: 'alert' }, 错误,
+            运行中 ? h('button', { type: 'button', className: 'dgp-btn', onClick: () => 设置发现次数((次数) => 次数 + 1) }, t('action.retry')) : null),
+          任务 === null ? null : h('div', { className: 'dgp-python-console' },
+            h('div', { className: 'dgp-python-note', role: 'status' },
+              t(运行中 ? 'python.running' : 'python.exited', { code: 任务.exitCode ?? '—' }),
+              ' · ', 任务.interpreter?.path ?? 解释器,
+              ' · ', t('python.closeStops')),
+            任务.mode === 'debug' ? h('div', { className: 'dgp-python-debug' },
+              h('span', { className: 'dgp-python-note' }, t('python.pdb')),
+              [['continue', 'c'], ['next', 'n'], ['step', 's'], ['return', 'r']].map(([键, 命令]) =>
+                h('button', { key: 键, type: 'button', className: 'dgp-btn', 'data-size': 'sm',
+                  disabled: !运行中 || 发送中, onClick: () => 发送(命令 + '\r') }, t('python.' + 键)))) : null,
+            已截断 ? h('div', { className: 'dgp-python-note' }, t('python.truncated')) : null,
+            h('pre', { className: 'dgp-python-output', ref: 输出节点, tabIndex: 0, 'aria-label': t('python.output') }, 输出),
+            h('form', { className: 'dgp-python-input', onSubmit: (event) => { event.preventDefault(); 发送(输入 + '\r', true) } },
+              h('input', { className: 'dgp-input', 'aria-label': t('python.input'), value: 输入,
+                disabled: !运行中 || 发送中, onChange: (event) => 设置输入(event.target.value) }),
+              h('button', { className: 'dgp-btn', type: 'submit', disabled: !运行中 || 发送中 }, t('python.send')))))
+      }
+
+      Object.assign(exports, { PythonRunner });
+
+    });
+    __define("./util/terminal-text.js", (exports, module) => {
+      /** 把 PTY 的控制序列从文本日志移除；状态跨数据块保留，不把脚本输出当 HTML。 */
+      function createTerminalTextFilter() {
+        let 状态 = 'text'
+        return function 过滤(片段) {
+          let 文本 = ''
+          for (const 字符 of 片段) {
+            if (状态 === 'text') {
+              if (字符 === '\x1b') 状态 = 'escape'
+              else if (字符 === '\n' || 字符 === '\t' || 字符 >= ' ' && 字符 !== '\x7f') 文本 += 字符
+            } else if (状态 === 'escape') {
+              if (字符 === '[') 状态 = 'csi'
+              else if (字符 === ']' || 字符 === 'P' || 字符 === '^' || 字符 === '_') 状态 = 'string'
+              else if (字符 >= '0' && 字符 <= '~') 状态 = 'text'
+            } else if (状态 === 'csi') {
+              if (字符 >= '@' && 字符 <= '~') 状态 = 'text'
+            } else if (状态 === 'string') {
+              if (字符 === '\x07') 状态 = 'text'
+              else if (字符 === '\x1b') 状态 = 'string-escape'
+            } else if (状态 === 'string-escape') {
+              状态 = 字符 === '\\' ? 'text' : 'string'
+            }
+          }
+          return 文本
+        }
+      }
+
+      Object.assign(exports, { createTerminalTextFilter });
 
     });
     __define("./components/MediaPreview.js", (exports, module) => {

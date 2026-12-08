@@ -1226,6 +1226,17 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
    ================================================================== */
 
 .dgp-viewer-editor { display: flex; flex-direction: column; min-height: 0; }
+.dgp-python { flex: none; min-width: 0; max-height: 50%; overflow: auto; border-bottom: .5px solid var(--dsw-alias-border-primary); }
+.dgp-python-label { flex: none; font-size: 12px; color: var(--dsw-alias-label-secondary); }
+.dgp-python-console { min-width: 0; }
+.dgp-python-toolbar, .dgp-python-debug, .dgp-python-input { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; padding: 6px 8px; }
+.dgp-python-toolbar .dgp-btn { min-width: 28px; min-height: 28px; }
+.dgp-python-environment { flex: 1 1 180px; min-width: 0; max-width: 100%; height: 28px; }
+.dgp-python-note { padding: 2px 8px; font-size: 12px; color: var(--dsw-alias-label-secondary); overflow-wrap: anywhere; }
+.dgp-python-error { padding: 4px 8px; font-size: 12px; color: var(--dsw-alias-label-primary); overflow-wrap: anywhere; }
+.dgp-python-output { margin: 4px 8px; padding: 8px; max-height: 180px; min-height: 48px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--ds-font-family-code); font-size: 12px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-module-platform); }
+.dgp-python-input .dgp-input { flex: 1; min-width: 80px; }
+.dgp-python input:focus-visible, .dgp-python select:focus-visible, .dgp-python pre:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: -2px; }
 
 .dgp-editor {
   display: flex;

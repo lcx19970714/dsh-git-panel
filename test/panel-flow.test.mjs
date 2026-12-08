@@ -6789,6 +6789,252 @@ test('首次提交成功但同步失败：保留提交成功结果，单独展�
   })
 })
 
+/* ================================================================== */
+/* Python：文件入口 → 保存门禁 → 显式环境 → pdb / stdin / 生命周期       */
+/* 仅消费统一构建的 client.js；本套件不构建、不启动真实 Python。          */
+/* ================================================================== */
+
+const PYTHON_ENVIRONMENTS = [
+  { id: 'venv-python', kind: 'venv', version: '3.12.7', path: PROJECT + '/.venv/Scripts/python.exe' },
+  { id: 'system-python', kind: 'system', version: '3.13.1', path: 'C:/Python313/python.exe' }
+]
+
+function pythonRoutes(overrides = {}) {
+  return {
+    'project/resolve': () => resolveOk([ROOT], PROJECT),
+    status: () => sayOk(statusThree()),
+    'tree/list': () => sayOk({
+      entries: ['main.py', 'other.py', 'UPPER.PY', 'notes.txt'].map((name) => ({ name, type: 'file' })),
+      truncated: false
+    }),
+    'file/read': ({ path }) => sayOk({
+      kind: 'text', text: 'print("hello")\n', size: 15, language: path.endsWith('.txt') ? 'text' : 'python',
+      eol: 'lf', bom: false, hash: 'hash:' + path, lines: 1
+    }),
+    'file/write': () => sayOk({ size: 16, mtimeMs: 2, hash: 'hash:saved' }),
+    'python/environments': () => sayOk({ environments: PYTHON_ENVIRONMENTS, selectedId: 'venv-python' }),
+    'python/start': ({ mode, interpreterId }) => sayOk({
+      id: 'python-task-1', mode, interpreter: PYTHON_ENVIRONMENTS.find((env) => env.id === interpreterId)
+    }),
+    'python/poll': () => new Promise(() => {}),
+    'python/input': () => sayOk({}),
+    'python/stop': () => sayOk({}),
+    ...overrides
+  }
+}
+
+async function openPythonFile(panel, path = 'main.py') {
+  await panel.flush()
+  const filesTab = panel.one((node) => hasClass(node, 'dgp-seg-btn') && textOf(node) === panel.t('mode.files'))
+  assert(filesTab !== null, '找不到文件页签')
+  click(filesTab)
+  await panel.flush()
+  const row = panel.fileRow(path)
+  assert(row !== null, '找不到文件 ' + path)
+  click(row)
+  await panel.flush()
+}
+
+function pythonAction(panel, action) {
+  const button = panel.one((node) => attr(node, 'data-action') === 'python-' + action)
+  assert(button !== null, '找不到 Python 动作 ' + action)
+  return button
+}
+
+function pythonEnvironment(panel) {
+  const select = panel.one((node) => node.type === 'select' && hasClass(node, 'dgp-python-environment'))
+  assert(select !== null, '找不到 Python 环境选择')
+  return select
+}
+
+test('Python 入口：仅 .py（含大写扩展名）显示运行/调试，非 Python 不发现环境', async () => {
+  await withPanel({ routes: pythonRoutes() }, async (panel) => {
+    await openPythonFile(panel, 'notes.txt')
+    eq(panel.class('dgp-python').length, 0, '普通文本不显示运行区')
+    eq(panel.router.count('python/environments'), 0, '普通文本不触发环境发现')
+    for (const path of ['main.py', 'UPPER.PY']) {
+      click(panel.fileRow(path))
+      await panel.flush()
+      eq(panel.class('dgp-python').length, 1, '.py 显示一个运行区')
+      for (const action of ['run', 'debug']) {
+        const button = pythonAction(panel, action)
+        eq(button.type, 'button', '原生按钮支持键盘')
+        eq(button.props.disabled, false, '已加载环境的干净文件可启动')
+        eq(button.props['aria-label'], panel.t('python.' + action), '图标按钮有明确无障碍名称')
+      }
+    }
+    eq(panel.router.payloads('python/environments'), [
+      { rootPath: PROJECT, path: 'main.py' }, { rootPath: PROJECT, path: 'UPPER.PY' }
+    ], '发现环境使用工作区根和当前文件')
+    click(panel.fileRow('notes.txt'))
+    await panel.flush()
+    eq(panel.class('dgp-python').length, 0, '切回非 Python 文件移除入口')
+  })
+})
+
+test('Python 保存门禁：dirty 与保存中均阻止启动，保存后使用新 hash 和默认 venv', async () => {
+  let finishSave
+  await withPanel({ routes: pythonRoutes({
+    'file/write': () => new Promise((resolve) => { finishSave = resolve })
+  }) }, async (panel) => {
+    await openPythonFile(panel)
+    eq(pythonEnvironment(panel).props.value, 'venv-python', '采用宿主的 venv 优先默认值')
+    panel.class('dgp-editor-input')[0].props.onChange({ target: { value: 'print("edited")\n' } })
+    await panel.flush()
+    for (const action of ['run', 'debug']) {
+      eq(pythonAction(panel, action).props.disabled, true, 'dirty 禁止 ' + action)
+      click(pythonAction(panel, action)) // 直接调用也必须由业务门禁拦住
+    }
+    await panel.flush()
+    eq(panel.router.count('python/start'), 0, 'dirty 不发启动 RPC')
+    assert(panel.text().includes(panel.t('python.saveFirst')), '说明先保存再运行')
+    click(panel.one((node) => attr(node, 'data-action') === 'save'))
+    await panel.flush()
+    eq(panel.router.payloads('file/write')[0].expectedHash, 'hash:main.py', '保存仍使用原磁盘凭据')
+    eq(pythonAction(panel, 'run').props.disabled, true, '保存未完成前不运行')
+    click(pythonAction(panel, 'run'))
+    await panel.flush()
+    eq(panel.router.count('python/start'), 0, '保存中也不发启动 RPC')
+    finishSave(sayOk({ size: 16, mtimeMs: 2, hash: 'hash:saved' }))
+    await panel.flush()
+    eq(pythonAction(panel, 'run').props.disabled, false, '保存完成可运行')
+    click(pythonAction(panel, 'run'))
+    await panel.flush()
+    eq(panel.router.payloads('python/start'), [{
+      rootPath: PROJECT, path: 'main.py', interpreterId: 'venv-python', mode: 'run', expectedHash: 'hash:saved'
+    }], '运行只使用明确环境与最新保存 hash')
+    eq(panel.router.all('python/start')[0].channel, CHANNEL, 'Python 也走标准 RPC 路由')
+  })
+})
+
+test('Python 环境失败：保留显式系统选择，失败不自动换环境或重试，选择消失则要求人工处理', async () => {
+  let environments = PYTHON_ENVIRONMENTS
+  await withPanel({ routes: pythonRoutes({
+    'python/environments': () => sayOk({ environments, selectedId: 'venv-python' }),
+    'python/start': () => sayFail('python-start-failed', '所选解释器无法启动')
+  }) }, async (panel) => {
+    await openPythonFile(panel)
+    const options = findAll(pythonEnvironment(panel), (node) => node.type === 'option').map(textOf).join(' ')
+    assert(options.includes('3.12.7') && options.includes('3.13.1'), '环境展示版本')
+    assert(options.includes(PYTHON_ENVIRONMENTS[0].path) && options.includes(PYTHON_ENVIRONMENTS[1].path), '环境展示完整路径')
+    pythonEnvironment(panel).props.onChange({ target: { value: 'system-python' } })
+    await panel.flush()
+    click(pythonAction(panel, 'run'))
+    await panel.flush()
+    eq(panel.router.count('python/start'), 1, '失败无自动重试')
+    eq(panel.router.payloads('python/start')[0].interpreterId, 'system-python', '只启动手选系统解释器')
+    eq(pythonEnvironment(panel).props.value, 'system-python', '失败不切换 venv')
+    assert(panel.class('dgp-python-error').some((node) => attr(node, 'role') === 'alert'), '错误可被播报')
+    click(pythonAction(panel, 'refresh'))
+    await panel.flush()
+    eq(pythonEnvironment(panel).props.value, 'system-python', '刷新也保留显式选择')
+    environments = [PYTHON_ENVIRONMENTS[0]]
+    click(pythonAction(panel, 'refresh'))
+    await panel.flush()
+    eq(pythonEnvironment(panel).props.value, 'system-python', '解释器消失也不能悄悄回退')
+    eq(pythonAction(panel, 'run').props.disabled, true, '失效选择阻止执行')
+    assert(panel.text().includes(panel.t('python.selectionMissing')), '提示明确重选解释器')
+    eq(panel.router.count('python/start'), 1, '环境发现不能自动启动')
+  })
+})
+
+test('Python pdb：debug 模式、快捷命令、标准输入、stop 与退出输出全部使用同一任务', async () => {
+  let finishPoll
+  await withPanel({ routes: pythonRoutes({
+    'python/poll': () => new Promise((resolve) => { finishPoll = resolve }),
+    'python/stop': () => {
+      finishPoll(sayOk({ output: 'final output\n', nextOffset: 13, state: 'exited', exitCode: 0 }))
+      return sayOk({})
+    }
+  }) }, async (panel) => {
+    await openPythonFile(panel)
+    click(pythonAction(panel, 'debug'))
+    await panel.flush()
+    eq(panel.router.payloads('python/start')[0], {
+      rootPath: PROJECT, path: 'main.py', interpreterId: 'venv-python', mode: 'debug', expectedHash: 'hash:main.py'
+    }, 'pdb 走 debug 模式，非 DAP 会话')
+    eq(panel.router.payloads('python/poll'), [{ rootPath: PROJECT, id: 'python-task-1', offset: 0 }], '首次从零偏移取输出')
+    assert(panel.text().includes(panel.t('python.pdb')), '显示 pdb 命令帮助')
+    eq(pythonEnvironment(panel).props.disabled, true, '运行中不能切解释器')
+    eq(pythonAction(panel, 'run').props.disabled, true, '不并发运行第二任务')
+    panel.one((node) => node.type === 'input' && attr(node, 'aria-label') === panel.t('python.input'))
+      .props.onChange({ target: { value: '尚未发送的 pdb 命令' } })
+    await panel.flush()
+    for (const key of ['continue', 'next', 'step', 'return']) {
+      const button = panel.one((node) => node.type === 'button' && textOf(node) === panel.t('python.' + key))
+      click(button)
+      await panel.flush()
+      eq(panel.one((node) => node.type === 'input' && attr(node, 'aria-label') === panel.t('python.input')).props.value,
+        '尚未发送的 pdb 命令', 'pdb 快捷按钮不能清掉尚未提交的输入')
+    }
+    const input = panel.one((node) => node.type === 'input' && attr(node, 'aria-label') === panel.t('python.input'))
+    input.props.onChange({ target: { value: 'p value' } })
+    await panel.flush()
+    panel.class('dgp-python-input')[0].props.onSubmit({ preventDefault() {} })
+    await panel.flush()
+    eq(panel.router.payloads('python/input'), ['c\r', 'n\r', 's\r', 'r\r', 'p value\r'].map((data) => ({
+      rootPath: PROJECT, id: 'python-task-1', data
+    })), '快捷命令和输入均经同一任务 stdin，使用回车提交')
+    eq(panel.one((node) => node.type === 'input' && attr(node, 'aria-label') === panel.t('python.input')).props.value, '', '成功提交后清空输入')
+    click(pythonAction(panel, 'stop'))
+    await panel.flush()
+    eq(panel.router.payloads('python/stop'), [{ rootPath: PROJECT, id: 'python-task-1' }], '停止当前任务')
+    assert(textOf(panel.class('dgp-python-output')[0]).includes('final output'), '停止仍读取最后输出')
+    assert(panel.text().includes(panel.t('python.exited', { code: 0 })), '显示真实退出码')
+    eq(pythonAction(panel, 'run').props.disabled, false, '退出后恢复运行入口')
+    const sent = panel.router.count('python/input')
+    panel.class('dgp-python-input')[0].props.onSubmit({ preventDefault() {} })
+    await panel.flush()
+    eq(panel.router.count('python/input'), sent, '已退出任务不能继续发送输入')
+  })
+})
+
+test('Python 输入失败：保留用户输入与当前任务，不重启、不切解释器', async () => {
+  await withPanel({ routes: pythonRoutes({
+    'python/input': () => sayFail('python-input-failed', '标准输入写入失败')
+  }) }, async (panel) => {
+    await openPythonFile(panel)
+    click(pythonAction(panel, 'run'))
+    await panel.flush()
+    panel.one((node) => node.type === 'input' && attr(node, 'aria-label') === panel.t('python.input'))
+      .props.onChange({ target: { value: '保留这条输入' } })
+    await panel.flush()
+    panel.class('dgp-python-input')[0].props.onSubmit({ preventDefault() {} })
+    await panel.flush()
+    eq(panel.one((node) => node.type === 'input' && attr(node, 'aria-label') === panel.t('python.input')).props.value,
+      '保留这条输入', '失败不丢失用户输入')
+    eq(panel.router.count('python/input'), 1, '失败不自动重发')
+    eq(panel.router.count('python/start'), 1, '失败不重启任务')
+    eq(pythonEnvironment(panel).props.value, 'venv-python', '失败不切换解释器')
+    assert(panel.class('dgp-python-error').length > 0, '失败就地可见')
+    eq(pythonAction(panel, 'stop').props.disabled, false, '失败后仍可停止任务')
+  })
+})
+
+test('Python 生命周期：切文件停止旧任务、取消旧 poll；启动未返回就切走也停止迟到任务', async () => {
+  for (const lateStart of [false, true]) {
+    let finishStart
+    await withPanel({ routes: pythonRoutes(lateStart ? {
+      'python/start': () => new Promise((resolve) => { finishStart = resolve })
+    } : {}) }, async (panel) => {
+      await openPythonFile(panel)
+      click(pythonAction(panel, 'run'))
+      await panel.flush()
+      const polls = panel.router.all('python/poll')
+      eq(polls.length, lateStart ? 0 : 1, '只有启动成功才 poll')
+      click(panel.fileRow('notes.txt'))
+      await panel.flush()
+      eq(panel.class('dgp-python').length, 0, '切走后移除旧运行区')
+      if (lateStart) {
+        finishStart(sayOk({ id: 'late-task', mode: 'run', interpreter: PYTHON_ENVIRONMENTS[0] }))
+        await panel.flush()
+      } else eq(polls[0].aborted, true, '卸载取消旧 poll')
+      eq(panel.router.payloads('python/stop'), [{ rootPath: PROJECT, id: lateStart ? 'late-task' : 'python-task-1' }], '切文件回收成功或迟到的进程')
+      eq(panel.router.count('python/start'), 1, '切文件不自动重启')
+    })
+  }
+})
+
 let passed = 0
 let failed = 0
 let xfailed = 0

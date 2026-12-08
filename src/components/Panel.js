@@ -2548,6 +2548,8 @@ export function Panel(props) {
     const draft = draftsRootRef.current === browsePath ? drafts.get(path) : undefined
     const conflict = saveState.conflict !== null && saveState.conflict.path === path ? saveState.conflict : null
     rightPane = h(FileEditor, {
+      rootPath: browsePath,
+      hash: draft?.hash ?? read?.record?.hash,
       record: read?.record ?? null,
       // 编辑器显示的是草稿内容；草稿还没有时退回磁盘内容
       text: draft === undefined ? null : draft.text,

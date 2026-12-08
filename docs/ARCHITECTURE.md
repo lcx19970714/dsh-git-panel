@@ -127,6 +127,14 @@ DSH 的项目是以**会话的工作目录（cwd）**为中心的，但「git �
 - 换行与 BOM 保存时原样还原，不会产生"整文件都变了"的伪 diff
 - 筛选只作用于「已展开的目录」（v1 不做服务端全文搜索，界面有明确提示）
 
+**运行 Python 文件**
+
+选择 `.py` 后，编辑器上方出现 Python 解释器下拉框、运行箭头和 pdb 调试按钮。先保存文件再运行；若磁盘内容已改变，宿主拒绝启动，不执行旧内容。解释器在 DSH Host 所在电脑识别和运行，而非浏览器所在电脑。
+
+自动选择优先使用离脚本最近的虚拟环境，同层优先 `.venv`、`venv`，再按名称排序；也可显式切换本机环境，选择在当前页面生命周期内按浏览根记住。环境必须通过真实 Python 3 探测；识别或执行失败显示错误，不自动切换解释器。
+
+运行区支持标准输入、输出和停止。调试使用 Python 自带 pdb：可点继续、单步跳过、单步进入、跳出函数，也可输入 `b 12` 设置第 12 行断点、`p variable` 查看变量。这不是 VS Code 的 DAP/行号栏断点界面。关闭文件、切走文件页签或关闭面板会请求停止进程；插件卸载时等待全部进程释放。浏览器断网或进程异常退出导致清理请求未送达时，不能保证立即停止，需恢复连接后处理或重载插件。
+
 **通用**
 
 - 变更区顶部是「储存库」列表（VS Code 的 Repositories）：每个仓库一行，点选切换下方变更区，可折叠；外部仓库行尾可移除，标题行 `+` 添加。**有改动的仓库行尾显示改动规模**（文件数 + `+N −N`，由 `roots/stats` 一次查完所有仓库；二进制文件只计文件数、行数不编 0），单个仓库读失败只在该行给一个可悬停的 `!`，不影响其它行。当前分支是贴在行最右侧的按钮，点仓库名只选中仓库，只有点这个按钮才打开分支菜单；菜单里可切到已有分支，也可在底部输入名字创建新分支：创建区能选「从」哪里开始（默认当前分支；其它本地分支标「（本地）」、远端分支标「（远端）」，选了非当前分支会补一句人话说明新分支从哪开始、改动会怎样），并决定是否「创建后切换」；工作区脏时先显示改动计数（`当前 main · 3 处改动（1 已暂存 · 2 未暂存）`）；合并 / 变基 / 拣选 / 回滚进行中时只留「只建分支」一个出口；跨起点撞车时把重叠文件摊开，给两个零风险出口：「改为从当前分支创建」/「只建分支」（不切换、改动不动）。用不上的根（测试夹具、vendor 仓库）可以在行尾隐藏：只是从储存库里收起，仓库本身不动，配置持久化在 `roots.json` 的 `hidden` 段；标题行的眼睛按钮展开「已隐藏」，在那里取消隐藏。项目根本身不给隐藏入口。文件模式默认浏览工作区目录。双击仓库行或变更文件行后，文件模式以对应的 Git 根为浏览根，并按仓库相对路径展开和预览目标文件
@@ -195,7 +203,7 @@ DSH 的项目是以**会话的工作目录（cwd）**为中心的，但「git �
 不会静默产出坏包。
 
 **宿主与客户端的边界**：客户端只做展示与交互，一切文件系统与 git 操作都在宿主侧（插件 host 半体），
-通过 64 个 RPC 端点通信。写能力包括 `file/write`（必须带内容哈希）、`index/stage`（暂存/取消暂存）、`index/discard`（退回单个文件的改动：已跟踪 = 工作区回到索引，未跟踪 = 删除文件）、`commit`（smart commit：有暂存只提交暂存，没有则先全部暂存）、`branch/create`（选基准建分支、可选建完就切过去；基准是当前 HEAD 时未提交改动原样跟随，跨基准撞车直接拒绝并给两个零风险出口）、`branch/delete`（删除本地分支，默认只删已合并的）和 `branch/cleanup`（收尾「远端分支已被删除」的当前本地分支：取远程更新 → 切回默认分支并快进 → 删掉这条本地分支，一条链做完；只走 `branch -d`，不加强制删除）。
+通过 69 个 RPC 端点通信。写能力包括 `file/write`（必须带内容哈希）、`index/stage`（暂存/取消暂存）、`index/discard`（退回单个文件的改动：已跟踪 = 工作区回到索引，未跟踪 = 删除文件）、`commit`（smart commit：有暂存只提交暂存，没有则先全部暂存）、`branch/create`（选基准建分支、可选建完就切过去；基准是当前 HEAD 时未提交改动原样跟随，跨基准撞车直接拒绝并给两个零风险出口）、`branch/delete`（删除本地分支，默认只删已合并的）和 `branch/cleanup`（收尾「远端分支已被删除」的当前本地分支：取远程更新 → 切回默认分支并快进 → 删掉这条本地分支，一条链做完；只走 `branch -d`，不加强制删除）。
 日常提交后的远端写统一走 `branch/sync`：获取 origin 最新引用，整合当前同名分支再普通推送；低层 `branch/push` 仍仅执行普通推送，供明确推送操作使用。两者都使用本机 git 凭据，不使用平台 API 令牌、不强推。
 `remote/fetch`（只更新远端跟踪引用，不动工作区与本地分支）与 `branch/pull`（fetch + 只允许快进）
 都不是写远端；`remote/branches` 是只读的（平台 API + 本地 refs 合成）。
@@ -215,6 +223,11 @@ DSH 的项目是以**会话的工作目录（cwd）**为中心的，但「git �
 | `file/reveal` | `{rootPath, path}` | `{opened:true}`；校验根内真实路径、存在性和文件类型后，复用 DSH `sessionController.openWorkspacePath`：文件用 `action:'reveal'` 定位，目录直接打开。打开的是 **DSH Host 所在电脑**的文件管理器；不可用/失败时显示错误，不执行文件、不拼 shell、不另设 fallback |
 | `file/read` | `{rootPath, path}` | `{kind, text, size, language, eol, bom, hash, lines}`（文本一律 LF 归一） |
 | `preview/read` | `{rootPath, path, scope, oldPath?}` | `{before, after}`；不存在的一侧为 `null`，存在的一侧含类型、大小及可预览字节（每侧最多 4 MiB）。`staged` 读 HEAD → 索引；`unstaged` 读索引 → 工作区；`working` / `untracked` 只读工作区。PDF.js 模块及静态资源走同源 GET，不经外部服务 |
+| `python/environments` | `{rootPath, path}` | `{environments:[{id,path,kind,version}], selectedId}`；从脚本目录向根逐层发现带 `pyvenv.cfg` 的环境，同层 `.venv`、`venv` 优先，再识别 PATH Python |
+| `python/start` | `{rootPath,path,interpreterId,mode,expectedHash}` | `{id,interpreter,mode}`；mode 为 `run` 或 `debug`，后者为交互式 pdb，不是 DAP。重新验证解释器与磁盘哈希，再以参数数组分配 PTY，cwd 为浏览根 |
+| `python/poll` | `{rootPath,id,offset}` | `{output,nextOffset,startOffset,truncated,state,exitCode,error?}`；偏移为 UTF-16 字符，宿主输出有界并明确标记截断 |
+| `python/input` | `{rootPath,id,data}` | `{accepted:true}`；发送标准输入或 pdb 命令 |
+| `python/stop` | `{rootPath,id}` | `{stopped:true}`；等待进程退出。任务绑定真实根；插件卸载释放全部进程 |
 | `file/write` | `{rootPath, path, text, expectedHash, eol, bom}` 或 `{…, force:true}` | `{size, mtimeMs, hash}`；哈希不匹配 → `conflict` |
 | `index/stage` | `{rootPath, path, action}` | `{path, action}`；`stage` = `git add --`，`unstage` = `git restore --staged --` |
 | `index/discard` | `{rootPath, path}` | `{path, action, kind}`；`kind` ∈ `reverted` / `deleted`。「退回到索引还是删掉这个文件」由宿主按**索引状态**判定（`ls-files --error-unmatch`），不采信客户端的分组：已跟踪 → `git restore --worktree --`（只退工作区那一半，已暂存的不动）；未跟踪 → 删除文件 |

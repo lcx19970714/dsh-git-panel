@@ -4,7 +4,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { GitError, runGit } from './git.js'
 
-export const MAX_PREVIEW_BYTES = 4 * 1024 * 1024
+const MAX_PREVIEW_BYTES = 4 * 1024 * 1024
 const MAX_METADATA_BYTES = 64 * 1024
 const READ_CHUNK_BYTES = 64 * 1024
 const WINDOWS = process.platform === 'win32'

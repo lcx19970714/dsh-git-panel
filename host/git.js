@@ -1204,6 +1204,8 @@ function assertRepoPath(relPath) {
 export async function stageFile(repoRoot, relPath, action, options = {}) {
   const pathspec = assertRepoPath(relPath)
   const { signal } = options
+  const 冲突 = await runGit(repoRoot, ['--literal-pathspecs', 'ls-files', '--unmerged', '-z', '--', pathspec], { signal })
+  if (冲突.stdout.length > 0) throw new GitError('unmerged', '冲突文件必须通过标记为已解决更新索引')
   if (action === 'stage') {
     await runGit(repoRoot, ['add', '--', pathspec], { signal })
   } else if (action === 'unstage') {
@@ -1226,6 +1228,8 @@ export async function stageFile(repoRoot, relPath, action, options = {}) {
  */
 export async function stageGroup(repoRoot, scope, options = {}) {
   const { signal } = options
+  const 冲突 = await runGit(repoRoot, ['ls-files', '--unmerged', '-z'], { signal })
+  if (冲突.stdout.length > 0) throw new GitError('unmerged', '请先逐个解决并标记冲突，再进行整组暂存操作')
   if (scope === 'stage-unstaged') {
     await runGit(repoRoot, ['add', '-u', '--', '.'], { signal })
   } else if (scope === 'stage-untracked') {
@@ -1311,7 +1315,9 @@ export async function commitIndex(repoRoot, message, options = {}) {
 
   let includedUnstaged = false
   // 解决冲突选择 HEAD 内容时索引可与 HEAD 完全相同，仍需显式提交以完成双亲合并。
-  const resolvedMerge = existsSync(path.join(await readGitDir(repoRoot, signal), 'MERGE_HEAD'))
+  const 进行中 = readInProgress(await readGitDir(repoRoot, signal))
+  if (进行中 !== null && 进行中 !== 'merge') throw new GitError('operation-in-progress', '请在终端继续当前 Git 操作')
+  const resolvedMerge = 进行中 === 'merge'
   if (!(await indexHasChanges(repoRoot, signal)) && !resolvedMerge) {
     // 没有暂存：把工作区改动全部加入索引（-A 覆盖修改、删除与未跟踪文件）
     await runGit(repoRoot, ['add', '-A', '--', '.'], { signal })
@@ -1675,8 +1681,58 @@ export async function 同步分支(repoRoot, options = {}) {
     }
     阶段 = 'push'
     await 复验(合并提交)
+    const 推送地址 = async () => (await runGit(repoRoot, ['remote', 'get-url', '--push', '--all', 'origin'], { signal }))
+      .stdout.toString('utf8').trim().split('\n').map(项 => 项.trim())
+    const 目标地址 = await 推送地址()
+    const 跟踪引用 = 'refs/remotes/origin/' + 分支
+    const 原跟踪 = await runGit(repoRoot, ['rev-parse', '--verify', '--quiet', 跟踪引用], { signal, allowFailure: true })
+    if (![0, 1].includes(原跟踪.code)) throw new GitError('git-failed', '无法读取远端跟踪引用')
+    const 原跟踪提交 = 原跟踪.stdout.toString('utf8').trim() || '0'.repeat(合并提交.length)
+    let 推送已核验 = false
     // 固定本次已确认的提交，避免 pre-push hook 或外部切分支令动态 HEAD 推送错误内容。
-    阶段输出.push = 输出文本(await runGit(repoRoot, ['push', '-u', 'origin', 合并提交 + ':refs/heads/' + 分支], { signal, timeoutMs }))
+    try {
+      阶段输出.push = 输出文本(await runGit(repoRoot, ['push', '-u', 'origin', 合并提交 + ':refs/heads/' + 分支], { signal, timeoutMs }))
+    } catch (推送错误) {
+      if (!(推送错误 instanceof GitError)) throw 推送错误
+      const 核验 = []
+      推送错误.details = { ...推送错误.details, expectedOid: 合并提交, pushOutcome: 'unknown', verification: 核验 }
+      // 取消意味着停止操作，不脱离调用方的 signal 在后台联网。
+      if (signal?.aborted || 推送错误.code === 'aborted') throw 推送错误
+      try {
+        if (JSON.stringify(await 推送地址()) !== JSON.stringify(目标地址)) throw new GitError('sync-state-changed', '推送地址已改变，无法核验原推送结果')
+        for (const 地址 of 目标地址) {
+          // 必须读取实际 push URL，而非可能指向另一仓库的 fetch URL。
+          const 结果 = await runGit(repoRoot, ['ls-remote', '--refs', '--', 地址, 'refs/heads/' + 分支], {
+            signal, timeoutMs: Math.min(timeoutMs, 15_000)
+          })
+          const 行 = 结果.stdout.toString('utf8').trim().split('\n').filter(Boolean)
+          if (结果.truncated || 行.length > 1 || (行.length === 1 && !new RegExp('^[0-9a-f]{' + 合并提交.length + '}\\t').test(行[0]))) {
+            throw new GitError('git-failed', '远端引用核验输出无效')
+          }
+          const [提交, 引用] = 行.length === 0 ? [null, null] : 行[0].split('\t')
+          if (行.length > 0 && 引用 !== 'refs/heads/' + 分支) throw new GitError('git-failed', '远端引用核验目标不匹配')
+          核验.push({ oid: 提交, matches: 提交 === 合并提交 })
+        }
+        推送错误.details.pushOutcome = 核验.length > 0 && 核验.every(项 => 项.matches) ? 'confirmed' : 'not-synced'
+      } catch (核验错误) {
+        推送错误.details.verificationError = 核验错误.message
+      }
+      if (推送错误.details.pushOutcome !== 'confirmed') throw 推送错误
+      推送已核验 = true
+      已推送 = true
+      阶段输出.push = 推送错误.message
+      阶段输出.verify = '已核验全部推送目标：远端分支指向本次提交。'
+      // 与正常 push 一样刷新 tracking，但不覆盖并发 fetch，也不把独立 push 仓库伪装成 fetch 仓库。
+      阶段 = 'upstream'
+      const 获取地址 = (await runGit(repoRoot, ['remote', 'get-url', 'origin'], { signal })).stdout.toString('utf8').trim()
+      if (目标地址.length !== 1 || 目标地址[0] !== 获取地址) {
+        throw new GitError('sync-tracking-unconfirmed', '远端已核验同步，但推送与获取地址不同，未改写本地远端跟踪状态')
+      }
+      const 当前跟踪 = await runGit(repoRoot, ['rev-parse', '--verify', '--quiet', 跟踪引用], { signal, allowFailure: true })
+      if (当前跟踪.stdout.toString('utf8').trim() !== 合并提交) {
+        await runGit(repoRoot, ['update-ref', 跟踪引用, 合并提交, 原跟踪提交], { signal })
+      }
+    }
     已推送 = true
     阶段 = 'upstream'
     // SHA refspec 的 -u 不会设置本地分支上游，成功后显式设置原分支（不依赖当前 HEAD）。
@@ -1684,13 +1740,22 @@ export async function 同步分支(repoRoot, options = {}) {
     return {
       branch: 分支, head: 合并提交.slice(0, 7), upstream: 'origin/' + 分支,
       previousHead: 原提交, merged: 已合并, pushed: true,
+      pushVerified: 推送已核验,
       output: Object.values(阶段输出).filter(Boolean).join('\n'), outputs: 阶段输出
     }
   } catch (错误) {
     if (错误 instanceof GitError) {
-      错误.details = { ...错误.details, stage: 阶段, branch: 分支, previousHead: 原提交, merged: 已合并, pushed: 已推送, outputs: 阶段输出 }
-      if (已推送) 错误.message = '远端已同步，但设置本地上游失败。原始错误：' + 错误.message
-      if (阶段 === 'push' && 已合并) 错误.message = '本地已完成合并，但推送未成功；本地合并已保留。原始错误：' + 错误.message
+      错误.details = { ...错误.details, stage: 阶段, branch: 分支, previousHead: 原提交, merged: 已合并,
+        pushed: 阶段 === 'push' && 错误.details?.pushOutcome === 'unknown' ? null : 已推送, outputs: 阶段输出 }
+      if (已推送) 错误.message = '远端已同步，但更新本地跟踪状态或设置本地上游失败。原始错误：' + 错误.message
+      if (阶段 === 'push') {
+        const 原因 = 错误.details.pushOutcome === 'not-synced'
+          ? '远端核验未指向本次提交，请再次同步。'
+          : '推送结果尚未确认，请检查网络后再次同步。'
+        错误.message = '本地提交' + (已合并 ? '及合并结果' : '') + '已保留，无需重复提交。' + 原因
+          + '原始错误：' + 错误.message
+          + (错误.details.verificationError ? '\n远端核验失败：' + 错误.details.verificationError : '')
+      }
     }
     throw 错误
   }

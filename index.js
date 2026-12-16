@@ -78,6 +78,7 @@ import {
   remoteTrackingRefs,
   deleteBranch
 } from './host/git.js'
+import { 读取冲突, 标记冲突解决 } from './host/conflicts.js'
 import { 创建Python后端 } from './host/python.js'
 import { mergeBranches } from './host/branches.js'
 import { ignoreFile, probeIgnoreFile } from './host/ignore.js'
@@ -134,6 +135,8 @@ export const ENDPOINTS = Object.freeze([
   'status',
   'remote/fetch',
   'diff',
+  'conflict/read',
+  'conflict/resolve',
   'preview/read',
   'file/read',
   'file/reveal',
@@ -613,6 +616,19 @@ function createDispatcher(ctx) {
       untracked: request.untracked === true,
       signal
     })
+  }
+
+  async function 冲突操作(请求, signal, 解决) {
+    const rootPath = requireAbsolute(请求.rootPath, 'rootPath')
+    const 文件 = requireString(请求.path, 'path')
+    const repo = await resolveRepo(rootPath)
+    if (!repo?.repoRoot || repo.bare) throw await notARepositoryError(rootPath)
+    if (!解决) return 读取冲突(repo.repoRoot, 文件, { signal })
+    requireString(请求.token, 'token')
+    if (请求.expectedHash !== null) requireString(请求.expectedHash, 'expectedHash')
+    const 结果 = await 标记冲突解决(repo.repoRoot, 请求, { signal })
+    clearStatusCache()
+    return 结果
   }
 
   /* index/stage ------------------------------------------------------- */
@@ -1639,6 +1655,8 @@ function createDispatcher(ctx) {
     'status': (request, signal) => status(request, signal),
     'remote/fetch': (request, signal) => remoteFetch(request, signal),
     'diff': (request, signal) => diff(request, signal),
+    'conflict/read': (请求, signal) => 冲突操作(请求, signal, false),
+    'conflict/resolve': (请求, signal) => 冲突操作(请求, signal, true),
     'preview/read': (request, signal) => readPreview({
       rootPath: requireAbsolute(request.rootPath, 'rootPath'),
       path: requireString(request.path, 'path'),

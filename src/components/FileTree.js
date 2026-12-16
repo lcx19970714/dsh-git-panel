@@ -21,6 +21,7 @@ import { Icon } from '../ui/Icon.js'
 import { useTreeCursor } from '../ui/useTreeCursor.js'
 import { basename, matchesFilter, parentChain } from '../util/paths.js'
 import { childPath, orderTreeEntries } from '../util/changes.js'
+import { copyText } from '../util/clipboard.js'
 import { describeError, revealFile } from '../api.js'
 import { PopupMenu, MenuItem } from '../ui/Menu.js'
 import { EmptyState, InlineNote } from './States.js'
@@ -35,6 +36,7 @@ export function FileTree(props) {
   /** relPath -> AbortController */
   const controllersRef = useRef(new Map())
   const [菜单, 设置菜单] = useState(null)
+  const [复制结果, 设置复制结果] = useState(null)
   const [打开错误, 设置打开错误] = useState(null)
   const 打开控制器 = useRef(null)
   const 错误节点 = useRef(null)
@@ -222,6 +224,7 @@ export function FileTree(props) {
     event.preventDefault()
     event.stopPropagation()
     if (row.other) return
+    设置复制结果(null)
     focusRow(index)
     const 元素 = rowRefs.current[index]
     const 矩形 = 键盘 ? 元素.getBoundingClientRect() : { left: event.clientX, top: event.clientY, bottom: event.clientY }
@@ -250,6 +253,14 @@ export function FileTree(props) {
     } catch (错误) {
       if (!控制器.signal.aborted) 设置打开错误(describeError(错误, t))
     }
+  }
+
+  async function 复制路径() {
+    const 分隔符 = rootPath.includes('\\') ? '\\' : '/'
+    const 路径 = rootPath.replace(/[\\/]+$/, '') + 分隔符 + 菜单.row.path.replaceAll('/', 分隔符)
+    关闭菜单()
+    const 结果 = await copyText(路径)
+    设置复制结果({ 成功: 结果.ok, 路径 })
   }
 
   /* ------------------------------ 渲染 ------------------------------ */
@@ -377,6 +388,9 @@ export function FileTree(props) {
 
   return container([
     打开错误 === null ? null : h('div', { key: 'open-error', ref: 错误节点, role: 'alert' }, h(InlineNote, { tone: 'error' }, 打开错误)),
+    h('div', { key: 'copy-result', role: 'status' }, 复制结果 === null ? null : h(InlineNote, {
+      tone: 复制结果.成功 ? 'info' : 'error'
+    }, t(复制结果.成功 ? 'file.pathCopied' : 'file.pathCopyFailed', { path: 复制结果.路径 }))),
     菜单 === null ? null : h(PopupMenu, {
       key: 'file-menu', open: true, context: true, anchorRect: 菜单.矩形,
       label: 菜单.row.name, onClose: 关闭菜单
@@ -384,6 +398,9 @@ export function FileTree(props) {
       dataKey: 'reveal', icon: 'folder-open',
       label: t(菜单.row.kind === 'dir' ? 'file.openDirectory' : 'file.reveal'),
       onClick: 在资源管理器中打开
+    }), h(MenuItem, {
+      dataKey: 'copy-path', icon: 'copy',
+      label: t('file.copyPath'), onClick: 复制路径
     })),
     filterNote === null ? null : h(InlineNote, { key: 'filter-note', tone: 'info' }, filterNote),
     h('ul', { key: 'level', className: 'dgp-level', role: 'none' }, rows.map((row) => renderRow(row)))

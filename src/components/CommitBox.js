@@ -34,8 +34,10 @@ export function CommitBox(props) {
   const {
     message,
     stagedCount,
+    conflictedCount = 0,
     changeCount,
     mergePending,
+    operation = null,
     busy,
     generating,
     elapsedMs,
@@ -54,7 +56,7 @@ export function CommitBox(props) {
   const hasMessage = message.trim() !== ''
   const hasChanges = changeCount > 0 || mergePending === true
   // 有改动 + 有说明就能提交：没有暂存时，提交会先把全部改动暂存（smart commit）
-  const canCommit = hasMessage && hasChanges && busy !== true && generating !== true
+  const canCommit = (operation === null || operation === 'merge') && conflictedCount === 0 && hasMessage && hasChanges && busy !== true && generating !== true
   // 说明为空时不渲染提交按钮：用户还没东西可提交，不要给一个永远点不动的图标。
   const showCommit = hasMessage
 
@@ -74,6 +76,12 @@ export function CommitBox(props) {
   } else if (busy) {
     statusKind = 'busy'
     statusText = t('commit.submitting')
+  } else if (conflictedCount > 0) {
+    statusKind = 'hint'
+    statusText = t('commit.unmerged')
+  } else if (operation !== null && operation !== 'merge') {
+    statusKind = 'hint'
+    statusText = t('conflict.continueExternal')
   } else if (mergePending === true) {
     statusKind = 'hint'
     statusText = t('commit.hintMerge')
@@ -133,7 +141,7 @@ export function CommitBox(props) {
             disabled: canCommit !== true,
             title: canCommit
               ? t(mergePending === true ? 'commit.completeMerge' : 'commit.submit')
-              : (busy ? t('commit.submitting') : (generating ? t('commit.generating') : t('commit.hintNoChanges'))),
+              : (conflictedCount > 0 ? t('commit.unmerged') : operation !== null && operation !== 'merge' ? t('conflict.continueExternal') : busy ? t('commit.submitting') : generating ? t('commit.generating') : t('commit.hintNoChanges')),
             'aria-label': t(mergePending === true ? 'commit.completeMerge' : 'commit.submit'),
             onClick: () => {
               onCommit()

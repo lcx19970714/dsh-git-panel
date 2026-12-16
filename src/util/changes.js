@@ -288,6 +288,7 @@ export function reconcileSelection(selection, files) {
 
 /** 条目当前仍然成立的一侧；优先保留用户原来选的那一侧。 */
 export function sideForEntry(entry, preferred) {
+  if (entry.conflicted) return 'conflicted'
   if (preferred === 'staged' && entry.staged === true) return 'staged'
   if (preferred === 'untracked' && entry.untracked === true) return 'untracked'
   if (preferred === 'unstaged' && entry.unstaged === true) return 'unstaged'
@@ -323,6 +324,8 @@ export function statusSignature(status) {
     parts.push([
       file.path,
       file.status,
+      file.index,
+      file.worktree,
       file.staged === true ? 's' : '',
       file.unstaged === true ? 'u' : '',
       file.untracked === true ? '?' : '',

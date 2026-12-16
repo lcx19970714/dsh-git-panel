@@ -1,6 +1,6 @@
 /* eslint-disable */
 /* 由 build/build-client.mjs 从 src/ 生成，请勿手工编辑。 */
-/* 模块: 50 个 */
+/* 模块: 52 个 */
 window.__ModuleLoader__.load({
   id: "dsh-git-panel",
   factory: (require) => {
@@ -1826,6 +1826,20 @@ window.__ModuleLoader__.load({
         white-space: pre-line;
       }
       .dgp-push-hint-error:empty { display: none; }
+      /* 冲突查看：完整版本按需展开，操作与结果共用一个滚动面。 */
+      .dgp-conflict { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; padding: 12px; gap: 10px; }
+      .dgp-conflict-head, .dgp-conflict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+      .dgp-conflict-head strong { flex: 1; min-width: 0; }
+      .dgp-conflict-head span, .dgp-conflict-note { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; margin: 0; }
+      .dgp-conflict-body, .dgp-conflict-form, .dgp-conflict-blocks { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+      .dgp-conflict-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; min-width: 0; }
+      .dgp-conflict-sides > * { min-width: 0; }
+      .dgp-conflict-sides summary { cursor: pointer; padding-block: 6px; }
+      .dgp-conflict-sides pre { margin: 0 0 6px; padding: 8px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: monospace; background: var(--dsw-alias-bg-module-platform); }
+      .dgp-conflict-block { display: flex; flex-direction: column; gap: 6px; padding-block: 10px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
+      .dgp-conflict-editor { box-sizing: border-box; width: 100%; min-height: 300px; resize: vertical; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-xs); padding: 10px; font: 12px/1.7 monospace; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-module-platform); tab-size: 4; }
+      .dgp-conflict-editor:focus-visible, .dgp-conflict summary:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: 2px; }
+      .dgp-conflict-error { margin: 0; white-space: pre-wrap; color: var(--dsw-alias-state-error-primary); }
       /* 远端仓库详情（右侧） */
       .dgp-detail { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px; overflow: auto; }
       .dgp-detail-top { display: flex; align-items: flex-start; gap: 10px; }
@@ -2140,6 +2154,36 @@ window.__ModuleLoader__.load({
       const NS = 'dshGitPanel'
 
       const zh = {
+        'conflict.title': 'Git 冲突',
+        'conflict.resolve': '标记为已解决',
+        'conflict.refresh': '重新读取',
+        'conflict.open': '在文件中打开',
+        'conflict.loading': '正在读取冲突…',
+        'conflict.changed': '磁盘内容已变化，草稿已保留；请核对后在文件编辑器处理。',
+        'conflict.ours': '当前侧（ours）',
+        'conflict.theirs': '传入侧（theirs）',
+        'conflict.base': '共同祖先',
+        'conflict.sidesHint': '两侧名称遵循 Git：变基时，当前侧是变基目标，传入侧是正在重放的提交。',
+        'conflict.absent': '该版本不存在',
+        'conflict.binary': '二进制内容',
+        'conflict.binaryHint': '请先在外部工具中处理二进制文件，再标记为已解决。',
+        'conflict.deleted': '工作区文件已删除；标记解决会将此删除写入暂存区。',
+        'conflict.block': '冲突块 {count}',
+        'conflict.accept.ours': '采用当前侧',
+        'conflict.accept.theirs': '采用传入侧',
+        'conflict.result': '合并结果（可直接编辑）',
+        'conflict.malformed': '冲突标记不完整，请在结果中手动处理。',
+        'conflict.remaining': '还剩 {count} 个冲突块',
+        'conflict.saveFirst': '请先保存结果，再标记解决。',
+        'conflict.ready': '结果已保存；标记解决会暂存此文件。',
+        'conflict.summary': '有 {count} 个文件存在冲突',
+        'conflict.inspect': '处理冲突',
+        'conflict.operation.merge': '合并尚未完成',
+        'conflict.operation.rebase': '变基尚未完成',
+        'conflict.operation.cherry-pick': '拣选尚未完成',
+        'conflict.operation.revert': '回滚尚未完成',
+        'conflict.commitMerge': '全部冲突解决后，填写说明并提交以完成合并。',
+        'conflict.continueExternal': '解决并暂存后，请在终端继续当前 Git 操作。',
         'python.interpreter': 'Python 解释器',
         'python.discovering': '正在识别 Python 环境…',
         'python.choose': '选择 Python 解释器',
@@ -2203,6 +2247,9 @@ window.__ModuleLoader__.load({
         'mode.files': '文件',
         'file.reveal': '在资源管理器中显示',
         'file.openDirectory': '在资源管理器中打开',
+        'file.copyPath': '复制路径',
+        'file.pathCopied': '已复制路径',
+        'file.pathCopyFailed': '复制路径失败，请检查剪贴板权限：{path}',
         'mode.remote': '远端',
         'mode.changesHint': '查看工作区改动',
         'mode.filesHint': '浏览项目文件',
@@ -2757,6 +2804,36 @@ window.__ModuleLoader__.load({
       }
 
       const en = {
+        'conflict.title': 'Git conflict',
+        'conflict.resolve': 'Mark as resolved',
+        'conflict.refresh': 'Reload',
+        'conflict.open': 'Open in Files',
+        'conflict.loading': 'Reading conflict…',
+        'conflict.changed': 'The file changed on disk. Your draft is preserved; review it in the file editor.',
+        'conflict.ours': 'Current side (ours)',
+        'conflict.theirs': 'Incoming side (theirs)',
+        'conflict.base': 'Common ancestor',
+        'conflict.sidesHint': 'Sides follow Git: during rebase, ours is the rebase target and theirs is the commit being replayed.',
+        'conflict.absent': 'This version does not exist',
+        'conflict.binary': 'Binary content',
+        'conflict.binaryHint': 'Resolve the binary file in an external tool, then mark it as resolved.',
+        'conflict.deleted': 'The working file is deleted. Marking it resolved stages the deletion.',
+        'conflict.block': 'Conflict block {count}',
+        'conflict.accept.ours': 'Accept current side',
+        'conflict.accept.theirs': 'Accept incoming side',
+        'conflict.result': 'Merge result (editable)',
+        'conflict.malformed': 'Incomplete conflict markers. Edit the result to resolve them.',
+        'conflict.remaining': '{count} conflict blocks remaining',
+        'conflict.saveFirst': 'Save the result before marking it resolved.',
+        'conflict.ready': 'Result saved. Marking it resolved stages this file.',
+        'conflict.summary': '{count} files have conflicts',
+        'conflict.inspect': 'Resolve conflicts',
+        'conflict.operation.merge': 'Merge in progress',
+        'conflict.operation.rebase': 'Rebase in progress',
+        'conflict.operation.cherry-pick': 'Cherry-pick in progress',
+        'conflict.operation.revert': 'Revert in progress',
+        'conflict.commitMerge': 'After resolving all conflicts, enter a message and commit to finish the merge.',
+        'conflict.continueExternal': 'After resolving and staging, continue the current Git operation in the terminal.',
         'python.interpreter': 'Python interpreter',
         'python.discovering': 'Discovering Python…',
         'python.choose': 'Select Python interpreter',
@@ -2820,6 +2897,9 @@ window.__ModuleLoader__.load({
         'mode.files': 'Files',
         'file.reveal': 'Show in file manager',
         'file.openDirectory': 'Open in file manager',
+        'file.copyPath': 'Copy path',
+        'file.pathCopied': 'Path copied',
+        'file.pathCopyFailed': 'Could not copy path. Check clipboard permissions: {path}',
         'mode.remote': 'Remote',
         'mode.changesHint': 'Review working tree changes',
         'mode.filesHint': 'Browse project files',
@@ -3622,6 +3702,7 @@ window.__ModuleLoader__.load({
           'M6 14l1.45-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.55 6a2 2 0 0 1-1.94 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.93a2 2 0 0 1 1.66.9l.82 1.2a2 2 0 0 0 1.66.9H18a2 2 0 0 1 2 2v2'
         ],
         check: ['M20 6 9 17l-5-5'],
+        copy: ['M9 9h12v12H9z', 'M15 5V3H3v12h2'],
         'check-circle': [
           'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0z',
           'm8 12 3 3 5-6'
@@ -3791,6 +3872,7 @@ window.__ModuleLoader__.load({
       const { RepoList } = __m("./components/RepoList.js");
       const { ChangesList } = __m("./components/ChangesList.js");
       const { FileTree } = __m("./components/FileTree.js");
+      const { ConflictView } = __m("./components/ConflictView.js");
       const { DiffView } = __m("./components/DiffView.js");
       const { FileEditor } = __m("./components/FileEditor.js");
       const { MediaPreview, mediaKind } = __m("./components/MediaPreview.js");
@@ -4387,7 +4469,7 @@ window.__ModuleLoader__.load({
         const mediaOldPath = oldStatus === 'R' || oldStatus === 'C' ? diffEntry.oldPath : undefined
         const previewChange = !diffEntry?.conflicted && (mediaKind(diffPath) !== null || mediaKind(mediaOldPath) !== null)
         useEffect(() => {
-          if (mode !== MODE.changes || previewChange) return undefined
+          if (mode !== MODE.changes || previewChange || diffEntry?.conflicted) return undefined
           if (diffPath === '') {
             setDiff(null)
             setDiffLoading(false)
@@ -4420,7 +4502,7 @@ window.__ModuleLoader__.load({
               if (diffSeq.isLatest(token)) setDiffLoading(false)
             })
           return () => controller.abort()
-        }, [mode, diffRootPath, diffPath, diffSide, previewChange, contextLines, ignoreWhitespace, diffSeq, diffNonce])
+        }, [mode, diffRootPath, diffPath, diffSide, previewChange, diffEntry?.conflicted, contextLines, ignoreWhitespace, diffSeq, diffNonce])
 
         /* ====================== 编辑器草稿 / 保存（文件模式） ====================== */
 
@@ -6134,10 +6216,17 @@ window.__ModuleLoader__.load({
                 })
                 : null,
               // 日常不同步状态统一一个动作；synced / unknown 不占空间。
-              status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || remoteAction.busy || remoteAction.error !== null)
+              status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || status.counts.conflicted > 0 || status.inProgress != null || remoteAction.busy || remoteAction.error !== null)
                 ? h(PushHint, {
                   branch: status.branch,
                   sync: status.sync,
+                  conflicted: status.counts.conflicted,
+                  inProgress: status.inProgress ?? null,
+                  onResolve: () => {
+                    setFilter('')
+                    setCollapsedGroups({ ...collapsedGroups, conflicted: false })
+                    selectEntry(status.files.find((file) => file.conflicted), 'conflicted')
+                  },
                   t,
                   onSync: 同步当前分支,
                   onCleanup: cleanupBranchNow,
@@ -6153,7 +6242,9 @@ window.__ModuleLoader__.load({
                 : h(CommitBox, {
                   message: commitMessage,
                   stagedCount,
+                  conflictedCount: status?.counts.conflicted ?? 0,
                   changeCount,
+                  operation: status?.inProgress ?? null,
                   mergePending: status?.inProgress === 'merge',
                   busy: commitBusy,
                   generating: commitGenerating,
@@ -6280,6 +6371,13 @@ window.__ModuleLoader__.load({
                 icon: 'file-diff',
                 title: t(allReposHidden ? 'roots.noVisible' : 'viewer.placeholderDiff')
               }))
+          } else if (changesSelection.entry.conflicted) {
+            rightPane = h(ConflictView, {
+              key: diffRootPath + ':' + diffPath,
+              rootPath: diffRootPath, path: diffPath,
+              onResolved: async () => { await refreshRepository(); setDiffNonce((n) => n + 1) },
+              onOpenFile: () => openRepositoryFiles(diffRootPath, diffPath), t
+            })
           } else if (previewChange) {
             rightPane = h(MediaPreview, {
               rootPath: diffRootPath, path: diffPath, oldPath: mediaOldPath, scope: diffSide, revision: diffNonce, t
@@ -7334,6 +7432,9 @@ window.__ModuleLoader__.load({
         return call('diff', payload, options)
       }
 
+      const readConflict = (payload, options) => call('conflict/read', payload, options)
+      const resolveConflict = (payload, options) => call('conflict/resolve', payload, options)
+
       function readPreview(payload, options) {
         return call('preview/read', payload, options)
       }
@@ -7666,7 +7767,7 @@ window.__ModuleLoader__.load({
         return t('error.generic', { message })
       }
 
-      Object.assign(exports, { call, pythonEnvironments, startPython, pollPython, inputPython, stopPython, resolveProject, readStatus, readDiff, readPreview, readFile, revealFile, fetchRemote, writeFile, stageFile, probeIgnoreFile, ignoreFile, discardFile, stageGroup, listAccounts, addAccount, updateAccount, readAccountToken, removeAccount, listRemoteRepos, remoteDetail, remoteMergedPulls, remotePullCounts, remotePull, remotePullReview, remotePullTest, remotePullFile, remotePullAiReview, remotePullPrepareReview, remotePullSessionReview, remotePullCloneForReview, remotePullState, remotePullComment, remotePullPass, remotePullMerge, cloneRemoteRepo, hideRoot, unhideRoot, setRootIgnores, rootStats, listBranches, remoteBranches, deleteLocalBranch, deleteRemoteBranch, trackBranch, switchBranch, createBranch, syncBranch, pushBranch, cleanupBranch, commitChanges, commitMessage, prPrepare, pullBranch, pluginInfo, pluginUpdate, prLinked, prGenerate, prCreate, listModels, readSettings, writeSettings, listDirectory, addRoot, removeRoot, describeError });
+      Object.assign(exports, { call, pythonEnvironments, startPython, pollPython, inputPython, stopPython, resolveProject, readStatus, readDiff, readConflict, resolveConflict, readPreview, readFile, revealFile, fetchRemote, writeFile, stageFile, probeIgnoreFile, ignoreFile, discardFile, stageGroup, listAccounts, addAccount, updateAccount, readAccountToken, removeAccount, listRemoteRepos, remoteDetail, remoteMergedPulls, remotePullCounts, remotePull, remotePullReview, remotePullTest, remotePullFile, remotePullAiReview, remotePullPrepareReview, remotePullSessionReview, remotePullCloneForReview, remotePullState, remotePullComment, remotePullPass, remotePullMerge, cloneRemoteRepo, hideRoot, unhideRoot, setRootIgnores, rootStats, listBranches, remoteBranches, deleteLocalBranch, deleteRemoteBranch, trackBranch, switchBranch, createBranch, syncBranch, pushBranch, cleanupBranch, commitChanges, commitMessage, prPrepare, pullBranch, pluginInfo, pluginUpdate, prLinked, prGenerate, prCreate, listModels, readSettings, writeSettings, listDirectory, addRoot, removeRoot, describeError });
 
     });
     __define("./components/RepoList.js", (exports, module) => {
@@ -9081,6 +9182,7 @@ window.__ModuleLoader__.load({
         function renderGroup(group) {
           const action = groupActionOf(group.key, untrackedMode)
           const busy = pendingGroup !== null && pendingGroup === action
+          const 冲突中 = files.some((file) => file.conflicted)
           const actionButton = action === null
             ? null
             : h('button', {
@@ -9088,8 +9190,8 @@ window.__ModuleLoader__.load({
               className: 'dgp-group-action',
               'data-dgp-group-action': action,
               'data-busy': busy ? 'true' : undefined,
-              disabled: busy,
-              title: t(action === 'unstage' ? 'group.unstageAll' : 'group.stageAll'),
+              disabled: busy || 冲突中,
+              title: t(冲突中 ? 'commit.unmerged' : action === 'unstage' ? 'group.unstageAll' : 'group.stageAll'),
               'aria-label': t(action === 'unstage' ? 'group.unstageAll' : 'group.stageAll'),
               onClick: (event) => {
                 event.preventDefault()
@@ -9651,6 +9753,7 @@ window.__ModuleLoader__.load({
 
       /** 条目当前仍然成立的一侧；优先保留用户原来选的那一侧。 */
       function sideForEntry(entry, preferred) {
+        if (entry.conflicted) return 'conflicted'
         if (preferred === 'staged' && entry.staged === true) return 'staged'
         if (preferred === 'untracked' && entry.untracked === true) return 'untracked'
         if (preferred === 'unstaged' && entry.unstaged === true) return 'unstaged'
@@ -9686,6 +9789,8 @@ window.__ModuleLoader__.load({
           parts.push([
             file.path,
             file.status,
+            file.index,
+            file.worktree,
             file.staged === true ? 's' : '',
             file.unstaged === true ? 'u' : '',
             file.untracked === true ? '?' : '',
@@ -9726,6 +9831,7 @@ window.__ModuleLoader__.load({
       const { useTreeCursor } = __m("./ui/useTreeCursor.js");
       const { basename, matchesFilter, parentChain } = __m("./util/paths.js");
       const { childPath, orderTreeEntries } = __m("./util/changes.js");
+      const { copyText } = __m("./util/clipboard.js");
       const { describeError, revealFile } = __m("./api.js");
       const { PopupMenu, MenuItem } = __m("./ui/Menu.js");
       const { EmptyState, InlineNote } = __m("./components/States.js");
@@ -9740,6 +9846,7 @@ window.__ModuleLoader__.load({
         /** relPath -> AbortController */
         const controllersRef = useRef(new Map())
         const [菜单, 设置菜单] = useState(null)
+        const [复制结果, 设置复制结果] = useState(null)
         const [打开错误, 设置打开错误] = useState(null)
         const 打开控制器 = useRef(null)
         const 错误节点 = useRef(null)
@@ -9927,6 +10034,7 @@ window.__ModuleLoader__.load({
           event.preventDefault()
           event.stopPropagation()
           if (row.other) return
+          设置复制结果(null)
           focusRow(index)
           const 元素 = rowRefs.current[index]
           const 矩形 = 键盘 ? 元素.getBoundingClientRect() : { left: event.clientX, top: event.clientY, bottom: event.clientY }
@@ -9955,6 +10063,14 @@ window.__ModuleLoader__.load({
           } catch (错误) {
             if (!控制器.signal.aborted) 设置打开错误(describeError(错误, t))
           }
+        }
+
+        async function 复制路径() {
+          const 分隔符 = rootPath.includes('\\') ? '\\' : '/'
+          const 路径 = rootPath.replace(/[\\/]+$/, '') + 分隔符 + 菜单.row.path.replaceAll('/', 分隔符)
+          关闭菜单()
+          const 结果 = await copyText(路径)
+          设置复制结果({ 成功: 结果.ok, 路径 })
         }
 
         /* ------------------------------ 渲染 ------------------------------ */
@@ -10082,6 +10198,9 @@ window.__ModuleLoader__.load({
 
         return container([
           打开错误 === null ? null : h('div', { key: 'open-error', ref: 错误节点, role: 'alert' }, h(InlineNote, { tone: 'error' }, 打开错误)),
+          h('div', { key: 'copy-result', role: 'status' }, 复制结果 === null ? null : h(InlineNote, {
+            tone: 复制结果.成功 ? 'info' : 'error'
+          }, t(复制结果.成功 ? 'file.pathCopied' : 'file.pathCopyFailed', { path: 复制结果.路径 }))),
           菜单 === null ? null : h(PopupMenu, {
             key: 'file-menu', open: true, context: true, anchorRect: 菜单.矩形,
             label: 菜单.row.name, onClose: 关闭菜单
@@ -10089,6 +10208,9 @@ window.__ModuleLoader__.load({
             dataKey: 'reveal', icon: 'folder-open',
             label: t(菜单.row.kind === 'dir' ? 'file.openDirectory' : 'file.reveal'),
             onClick: 在资源管理器中打开
+          }), h(MenuItem, {
+            dataKey: 'copy-path', icon: 'copy',
+            label: t('file.copyPath'), onClick: 复制路径
           })),
           filterNote === null ? null : h(InlineNote, { key: 'filter-note', tone: 'info' }, filterNote),
           h('ul', { key: 'level', className: 'dgp-level', role: 'none' }, rows.map((row) => renderRow(row)))
@@ -10096,6 +10218,262 @@ window.__ModuleLoader__.load({
       }
 
       Object.assign(exports, { FileTree });
+
+    });
+    __define("./util/clipboard.js", (exports, module) => {
+      /**
+       * src/util/clipboard.js —— 复制文本到剪贴板
+       *
+       * 浏览器只给 `navigator.clipboard`，且在非安全上下文/无权限时会拒绝。
+       * 复制失败必须能被界面看见（用户手里那段令牌是唯一副本，不能「点了没反应」）。
+       */
+      async function copyText(text) {
+        const value = typeof text === 'string' ? text : ''
+        if (value === '') return { ok: false, reason: 'empty' }
+        const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
+        if (clipboard === undefined || clipboard === null || typeof clipboard.writeText !== 'function') {
+          return { ok: false, reason: 'unsupported' }
+        }
+        try {
+          await clipboard.writeText(value)
+          return { ok: true, reason: null }
+        } catch {
+          return { ok: false, reason: 'denied' }
+        }
+      }
+
+      Object.assign(exports, { copyText });
+
+    });
+    __define("./components/ConflictView.js", (exports, module) => {
+      const { h, useEffect, useId, useRef, useState } = __m("./platform.js");
+      const api = __m("./api.js");
+      const { readDrafts, writeDraft } = __m("./util/draft-cache.js");
+      const { parseConflicts, acceptConflictBlock } = __m("./util/conflicts.js");
+
+      function ConflictView({ rootPath, path, onResolved, onOpenFile, t }) {
+        const [记录, 设置记录] = useState(null)
+        const [草稿, 设置草稿] = useState(null)
+        const [错误, 设置错误] = useState(null)
+        const [忙碌, 设置忙碌] = useState(false)
+        const [序号, 设置序号] = useState(0)
+        const 编辑器 = useRef(null)
+        const id = useId()
+
+        useEffect(() => {
+          const 控制器 = new AbortController()
+          设置错误(null)
+          设置记录(null)
+          api.readConflict({ rootPath, path }, { signal: 控制器.signal }).then((数据) => {
+            if (控制器.signal.aborted) return
+            设置记录(数据)
+            if (数据.working.kind === 'text') {
+              const 缓存 = readDrafts(rootPath).get(path)
+              const 当前 = 缓存 !== undefined && 缓存.text !== 缓存.savedText ? 缓存 : {
+                text: 数据.working.text, savedText: 数据.working.text, hash: 数据.working.hash,
+                eol: 数据.working.eol, bom: 数据.working.bom
+              }
+              设置草稿(当前)
+              if (当前.hash !== 数据.working.hash) 设置错误(t('conflict.changed'))
+            } else 设置草稿(null)
+          }, (失败) => {
+            if (!控制器.signal.aborted) 设置错误(api.describeError(失败, t))
+          })
+          return () => 控制器.abort()
+        }, [rootPath, path, 序号, t])
+
+        function 更新草稿(当前) {
+          设置草稿(当前)
+          writeDraft(rootPath, path, 当前)
+        }
+
+        async function 保存() {
+          设置忙碌(true)
+          设置错误(null)
+          try {
+            const 结果 = await api.writeFile({ rootPath, path, text: 草稿.text, expectedHash: 草稿.hash, eol: 草稿.eol, bom: 草稿.bom })
+            更新草稿({ ...草稿, savedText: 草稿.text, hash: 结果.hash })
+            设置记录({ ...记录, working: { ...记录.working, hash: 结果.hash, text: 草稿.text } })
+          } catch (失败) { 设置错误(api.describeError(失败, t)) }
+          finally { 设置忙碌(false) }
+        }
+
+        async function 标记解决() {
+          设置忙碌(true)
+          设置错误(null)
+          try {
+            await api.resolveConflict({ rootPath, path, token: 记录.token, expectedHash: 记录.working.hash })
+            await onResolved()
+          } catch (失败) { 设置错误(api.describeError(失败, t)) }
+          finally { 设置忙碌(false) }
+        }
+
+        const 解析 = 草稿 === null ? { blocks: [], malformed: false } : parseConflicts(草稿.text)
+        const 未保存 = 草稿 !== null && 草稿.text !== 草稿.savedText
+        const 可标记 = 记录 !== null && !未保存 && 解析.blocks.length === 0 && !解析.malformed
+        const 按钮 = (key, 文案, 动作, 禁用 = false) => h('button', {
+          type: 'button', className: 'dgp-btn', 'data-size': 'sm', 'data-dgp-conflict-action': key,
+          disabled: 忙碌 || 禁用 || (记录 === null && key !== 'refresh' && key !== 'open'), onClick: 动作
+        }, 文案)
+
+        return h('section', { className: 'dgp-conflict', 'data-dgp-conflict': path, 'aria-busy': 忙碌 },
+          h('div', { className: 'dgp-conflict-head' },
+            h('strong', { className: 'dgp-oneline', title: path }, path),
+            h('span', { role: 'status' }, t(未保存 ? 'editor.unsaved' : 'conflict.title'))),
+          h('div', { className: 'dgp-conflict-actions' },
+            草稿 === null ? null : 按钮('save', t('editor.save'), 保存, !未保存),
+            按钮('resolve', t('conflict.resolve'), 标记解决, !可标记),
+            按钮('refresh', t('conflict.refresh'), () => 设置序号((n) => n + 1)),
+            按钮('open', t('conflict.open'), onOpenFile)),
+          错误 === null ? null : h('p', { className: 'dgp-conflict-error', role: 'alert' }, 错误),
+          记录 === null ? (错误 === null ? h('p', null, t('conflict.loading')) : null) : h('div', { className: 'dgp-conflict-body' },
+            h('p', { className: 'dgp-conflict-note' }, t('conflict.sidesHint')),
+            h('div', { className: 'dgp-conflict-sides' }, ['ours', 'theirs', 'base'].map((side) => h('details', { key: side },
+              h('summary', null, t('conflict.' + side)),
+              h('pre', null, 记录.sides[side] === null ? t('conflict.absent')
+                : 记录.sides[side].kind === 'binary' ? t('conflict.binary') : 记录.sides[side].text)))),
+            草稿 === null
+              ? h('p', { className: 'dgp-conflict-note' }, t(记录.working.kind === 'missing' ? 'conflict.deleted' : 'conflict.binaryHint'))
+              : h('form', { className: 'dgp-conflict-form', onSubmit: (事件) => { 事件.preventDefault(); if (!忙碌 && 未保存) 保存() } },
+                h('div', { className: 'dgp-conflict-blocks' }, 解析.blocks.map((块, index) => h('div', { key: 块.start, className: 'dgp-conflict-block' },
+                  h('strong', null, t('conflict.block', { count: index + 1 })),
+                  h('div', { className: 'dgp-conflict-sides' }, ['ours', 'theirs'].map((side) => h('div', { key: side },
+                    h('pre', null, 块[side]),
+                    按钮(side + '-' + index, t('conflict.accept.' + side), () => {
+                      更新草稿({ ...草稿, text: acceptConflictBlock(草稿.text, 块, side) })
+                      编辑器.current.focus()
+                    }))))))),
+                h('label', { htmlFor: id }, t('conflict.result')),
+                h('textarea', {
+                  id, name: 'result', ref: 编辑器, className: 'dgp-conflict-editor', value: 草稿.text,
+                  spellCheck: false, autoCorrect: 'off', autoCapitalize: 'none', disabled: 忙碌,
+                  onChange: (事件) => 更新草稿({ ...草稿, text: 事件.target.value }),
+                  onKeyDown: (事件) => {
+                    if ((事件.ctrlKey || 事件.metaKey) && 事件.key === 's') {
+                      事件.preventDefault()
+                      if (!忙碌 && 未保存) 保存()
+                    }
+                  }
+                }),
+                h('p', { className: 'dgp-conflict-note', role: 'status' }, t(解析.malformed ? 'conflict.malformed'
+                  : 解析.blocks.length > 0 ? 'conflict.remaining' : 未保存 ? 'conflict.saveFirst' : 'conflict.ready', { count: 解析.blocks.length }))))
+        )
+      }
+
+      Object.assign(exports, { ConflictView });
+
+    });
+    __define("./util/draft-cache.js", (exports, module) => {
+      /**
+       * src/util/draft-cache.js —— 编辑器草稿（内存，模块级）
+       *
+       * 编辑器草稿的生命周期必须比组件长：切到右侧栏别的页签、关掉面板再打开，
+       * 没保存的改动都应该还在。原先草稿只存在 Panel 组件的 state 里，一次 unmount
+       * 就静默丢光 —— 那是最不能接受的失败方式，所以它需要和 resource-cache（首屏快照）
+       * 一样，活在模块级。
+       *
+       * 三条硬约束（与 resource-cache 一致）：
+       *  1. 只在内存里，不落 localStorage：草稿是编辑现场，不是配置；
+       *  2. 键 = 仓库根 + 文件相对路径：同一个相对路径在不同项目/仓库里是不同文件；
+       *  3. 有上限（条数 + 总字符数）：淘汰最久没写过的，避免长会话里攒出几百 MB。
+       */
+
+      /** 最多保留多少个文件的草稿。 */
+      const MAX_ENTRIES = 60
+      /** 所有草稿正文加起来的字符上限（约 8MB，按 UTF-16 字符数算）。 */
+      const MAX_CHARS = 4_000_000
+
+      /** key -> { rootPath, path, draft } */
+      const entries = new Map()
+      let totalChars = 0
+
+      function keyOf(rootPath, path) {
+        return rootPath + '\u0000' + path
+      }
+
+      function charsOf(draft) {
+        return draft.text.length + draft.savedText.length
+      }
+
+      /** 读某个仓库根下所有草稿：Map<相对路径, draft>。 */
+      function readDrafts(rootPath) {
+        const out = new Map()
+        for (const entry of entries.values()) {
+          if (entry.rootPath === rootPath) out.set(entry.path, entry.draft)
+        }
+        return out
+      }
+
+      /** 写一个草稿（覆盖同名）。 */
+      function writeDraft(rootPath, path, draft) {
+        const key = keyOf(rootPath, path)
+        const existing = entries.get(key)
+        if (existing !== undefined) {
+          totalChars -= charsOf(existing.draft)
+          entries.delete(key)
+        }
+        entries.set(key, { rootPath, path, draft })
+        totalChars += charsOf(draft)
+
+        while (entries.size > MAX_ENTRIES || totalChars > MAX_CHARS) {
+          const oldest = entries.keys().next()
+          if (oldest.done === true) break
+          const dropped = entries.get(oldest.value)
+          entries.delete(oldest.value)
+          totalChars -= charsOf(dropped.draft)
+        }
+      }
+
+      /** 丢掉一个草稿（重新加载 / 文件变成不可编辑 / 已保存并清理时）。 */
+      function dropDraft(rootPath, path) {
+        const key = keyOf(rootPath, path)
+        const existing = entries.get(key)
+        if (existing === undefined) return
+        entries.delete(key)
+        totalChars -= charsOf(existing.draft)
+      }
+
+      /** 清空（测试用：保证每个用例从「没有草稿」开始）。 */
+      function clearDrafts() {
+        entries.clear()
+        totalChars = 0
+      }
+
+      Object.assign(exports, { readDrafts, writeDraft, dropDraft, clearDrafts });
+
+    });
+    __define("./util/conflicts.js", (exports, module) => {
+      /** Git merge / diff3 标记解析；区间按原文字符偏移，替换不会改动块外文本。 */
+      function parseConflicts(text) {
+        const 标记 = /^(<{7,}|\|{7,}|={7,}|>{7,})(?: [^\n]*)?\r?$/gm
+        const blocks = []
+        let 当前 = null
+        let malformed = false
+        for (const 匹配 of text.matchAll(标记)) {
+          const 符号 = 匹配[1][0]
+          const 结束 = 匹配.index + 匹配[0].length + (text[匹配.index + 匹配[0].length] === '\n' ? 1 : 0)
+          if (符号 === '<' && 当前 === null) {
+            当前 = { start: 匹配.index, width: 匹配[1].length, oursStart: 结束, oursEnd: null, theirsStart: null }
+          } else if (当前 !== null && 匹配[1].length === 当前.width && 符号 === '|' && 当前.oursEnd === null && 当前.theirsStart === null) {
+            当前.oursEnd = 匹配.index
+          } else if (当前 !== null && 匹配[1].length === 当前.width && 符号 === '=' && 当前.theirsStart === null) {
+            if (当前.oursEnd === null) 当前.oursEnd = 匹配.index
+            当前.theirsStart = 结束
+          } else if (当前 !== null && 匹配[1].length === 当前.width && 符号 === '>' && 当前.theirsStart !== null) {
+            blocks.push({ start: 当前.start, end: 结束, ours: text.slice(当前.oursStart, 当前.oursEnd), theirs: text.slice(当前.theirsStart, 匹配.index) })
+            当前 = null
+          } else if (当前 !== null || 符号 === '<' || 符号 === '>' || 符号 === '|') {
+            malformed = true
+          }
+        }
+        return { blocks, malformed: malformed || 当前 !== null }
+      }
+
+      function acceptConflictBlock(text, block, side) {
+        return text.slice(0, block.start) + block[side] + text.slice(block.end)
+      }
+
+      Object.assign(exports, { parseConflicts, acceptConflictBlock });
 
     });
     __define("./components/DiffView.js", (exports, module) => {
@@ -11785,8 +12163,10 @@ window.__ModuleLoader__.load({
         const {
           message,
           stagedCount,
+          conflictedCount = 0,
           changeCount,
           mergePending,
+          operation = null,
           busy,
           generating,
           elapsedMs,
@@ -11805,7 +12185,7 @@ window.__ModuleLoader__.load({
         const hasMessage = message.trim() !== ''
         const hasChanges = changeCount > 0 || mergePending === true
         // 有改动 + 有说明就能提交：没有暂存时，提交会先把全部改动暂存（smart commit）
-        const canCommit = hasMessage && hasChanges && busy !== true && generating !== true
+        const canCommit = (operation === null || operation === 'merge') && conflictedCount === 0 && hasMessage && hasChanges && busy !== true && generating !== true
         // 说明为空时不渲染提交按钮：用户还没东西可提交，不要给一个永远点不动的图标。
         const showCommit = hasMessage
 
@@ -11825,6 +12205,12 @@ window.__ModuleLoader__.load({
         } else if (busy) {
           statusKind = 'busy'
           statusText = t('commit.submitting')
+        } else if (conflictedCount > 0) {
+          statusKind = 'hint'
+          statusText = t('commit.unmerged')
+        } else if (operation !== null && operation !== 'merge') {
+          statusKind = 'hint'
+          statusText = t('conflict.continueExternal')
         } else if (mergePending === true) {
           statusKind = 'hint'
           statusText = t('commit.hintMerge')
@@ -11884,7 +12270,7 @@ window.__ModuleLoader__.load({
                   disabled: canCommit !== true,
                   title: canCommit
                     ? t(mergePending === true ? 'commit.completeMerge' : 'commit.submit')
-                    : (busy ? t('commit.submitting') : (generating ? t('commit.generating') : t('commit.hintNoChanges'))),
+                    : (conflictedCount > 0 ? t('commit.unmerged') : operation !== null && operation !== 'merge' ? t('conflict.continueExternal') : busy ? t('commit.submitting') : generating ? t('commit.generating') : t('commit.hintNoChanges')),
                   'aria-label': t(mergePending === true ? 'commit.completeMerge' : 'commit.submit'),
                   onClick: () => {
                     onCommit()
@@ -12133,28 +12519,33 @@ window.__ModuleLoader__.load({
       const { h } = __m("./platform.js");
 
       function PushHint(props) {
-        const { branch, sync, t, onSync, onCleanup, busy, error } = props
+        const { branch, sync, t, onSync, onCleanup, busy, error, conflicted = 0, inProgress = null, onResolve } = props
+        const 冲突中 = conflicted > 0
+        const 操作中 = inProgress !== null
         const deleted = sync.state === 'remote-deleted'
 
         return h('div', { className: 'dgp-push-hint', 'data-dgp-sync': sync.state, 'aria-busy': busy === true },
           h('p', { className: 'dgp-push-hint-title' },
-            deleted ? t('sync.deletedTitle', { branch })
+            冲突中 ? t('conflict.summary', { count: conflicted })
+              : 操作中 ? t('conflict.operation.' + inProgress)
+              : deleted ? t('sync.deletedTitle', { branch })
               : sync.state === 'never-pushed' ? t('sync.neverTitle')
                 : t('sync.pending', { local: sync.ahead, remote: sync.behind })),
-          deleted ? h('p', { className: 'dgp-push-hint-why' }, t('sync.deletedWhy')) : null,
-          h('div', { className: 'dgp-push-hint-action' },
+          !冲突中 && !操作中 && deleted ? h('p', { className: 'dgp-push-hint-why' }, t('sync.deletedWhy')) : null,
+          操作中 && !冲突中 ? h('p', { className: 'dgp-push-hint-why' }, t(inProgress === 'merge' ? 'conflict.commitMerge' : 'conflict.continueExternal')) : null,
+          !操作中 || 冲突中 ? h('div', { className: 'dgp-push-hint-action' },
             h('button', {
               type: 'button',
               className: 'dgp-btn',
               'data-size': 'sm',
               'data-variant': 'primary',
-              ...(deleted ? { 'data-dgp-cleanup-run': 'true' } : { 'data-dgp-sync-run': 'true' }),
+              ...(冲突中 ? { 'data-dgp-resolve-run': 'true' } : deleted ? { 'data-dgp-cleanup-run': 'true' } : { 'data-dgp-sync-run': 'true' }),
               disabled: busy === true,
-              onClick: () => { if (!busy) (deleted ? onCleanup : onSync)() }
-            }, t(deleted ? (busy ? 'sync.cleaning' : 'sync.cleanupRun') : (busy ? 'sync.running' : 'sync.run')))),
-          deleted ? h('p', { className: 'dgp-push-hint-after' }, t('sync.deletedAfter')) : null,
-          deleted ? h('p', { className: 'dgp-push-hint-after' }, t('sync.deletedNext')) : null,
-          h('p', { className: 'dgp-push-hint-error', 'data-dgp-sync-error': 'true', 'aria-live': 'polite' }, error))
+              onClick: () => { if (!busy) (冲突中 ? onResolve : deleted ? onCleanup : onSync)() }
+            }, t(冲突中 ? 'conflict.inspect' : deleted ? (busy ? 'sync.cleaning' : 'sync.cleanupRun') : (busy ? 'sync.running' : 'sync.run')))) : null,
+          !冲突中 && !操作中 && deleted ? h('p', { className: 'dgp-push-hint-after' }, t('sync.deletedAfter')) : null,
+          !冲突中 && !操作中 && deleted ? h('p', { className: 'dgp-push-hint-after' }, t('sync.deletedNext')) : null,
+          h('p', { className: 'dgp-push-hint-error', 'data-dgp-sync-error': 'true', 'aria-live': 'polite' }, 冲突中 || 操作中 ? null : error))
       }
 
       Object.assign(exports, { PushHint });
@@ -12865,31 +13256,6 @@ window.__ModuleLoader__.load({
       }
 
       Object.assign(exports, { openExternalUrl });
-
-    });
-    __define("./util/clipboard.js", (exports, module) => {
-      /**
-       * src/util/clipboard.js —— 复制文本到剪贴板
-       *
-       * 浏览器只给 `navigator.clipboard`，且在非安全上下文/无权限时会拒绝。
-       * 复制失败必须能被界面看见（用户手里那段令牌是唯一副本，不能「点了没反应」）。
-       */
-      async function copyText(text) {
-        const value = typeof text === 'string' ? text : ''
-        if (value === '') return { ok: false, reason: 'empty' }
-        const clipboard = typeof navigator === 'undefined' ? undefined : navigator.clipboard
-        if (clipboard === undefined || clipboard === null || typeof clipboard.writeText !== 'function') {
-          return { ok: false, reason: 'unsupported' }
-        }
-        try {
-          await clipboard.writeText(value)
-          return { ok: true, reason: null }
-        } catch {
-          return { ok: false, reason: 'denied' }
-        }
-      }
-
-      Object.assign(exports, { copyText });
 
     });
     __define("./components/RemotePane.js", (exports, module) => {
@@ -15026,85 +15392,6 @@ window.__ModuleLoader__.load({
       }
 
       Object.assign(exports, { PullDetail });
-
-    });
-    __define("./util/draft-cache.js", (exports, module) => {
-      /**
-       * src/util/draft-cache.js —— 编辑器草稿（内存，模块级）
-       *
-       * 编辑器草稿的生命周期必须比组件长：切到右侧栏别的页签、关掉面板再打开，
-       * 没保存的改动都应该还在。原先草稿只存在 Panel 组件的 state 里，一次 unmount
-       * 就静默丢光 —— 那是最不能接受的失败方式，所以它需要和 resource-cache（首屏快照）
-       * 一样，活在模块级。
-       *
-       * 三条硬约束（与 resource-cache 一致）：
-       *  1. 只在内存里，不落 localStorage：草稿是编辑现场，不是配置；
-       *  2. 键 = 仓库根 + 文件相对路径：同一个相对路径在不同项目/仓库里是不同文件；
-       *  3. 有上限（条数 + 总字符数）：淘汰最久没写过的，避免长会话里攒出几百 MB。
-       */
-
-      /** 最多保留多少个文件的草稿。 */
-      const MAX_ENTRIES = 60
-      /** 所有草稿正文加起来的字符上限（约 8MB，按 UTF-16 字符数算）。 */
-      const MAX_CHARS = 4_000_000
-
-      /** key -> { rootPath, path, draft } */
-      const entries = new Map()
-      let totalChars = 0
-
-      function keyOf(rootPath, path) {
-        return rootPath + '\u0000' + path
-      }
-
-      function charsOf(draft) {
-        return draft.text.length + draft.savedText.length
-      }
-
-      /** 读某个仓库根下所有草稿：Map<相对路径, draft>。 */
-      function readDrafts(rootPath) {
-        const out = new Map()
-        for (const entry of entries.values()) {
-          if (entry.rootPath === rootPath) out.set(entry.path, entry.draft)
-        }
-        return out
-      }
-
-      /** 写一个草稿（覆盖同名）。 */
-      function writeDraft(rootPath, path, draft) {
-        const key = keyOf(rootPath, path)
-        const existing = entries.get(key)
-        if (existing !== undefined) {
-          totalChars -= charsOf(existing.draft)
-          entries.delete(key)
-        }
-        entries.set(key, { rootPath, path, draft })
-        totalChars += charsOf(draft)
-
-        while (entries.size > MAX_ENTRIES || totalChars > MAX_CHARS) {
-          const oldest = entries.keys().next()
-          if (oldest.done === true) break
-          const dropped = entries.get(oldest.value)
-          entries.delete(oldest.value)
-          totalChars -= charsOf(dropped.draft)
-        }
-      }
-
-      /** 丢掉一个草稿（重新加载 / 文件变成不可编辑 / 已保存并清理时）。 */
-      function dropDraft(rootPath, path) {
-        const key = keyOf(rootPath, path)
-        const existing = entries.get(key)
-        if (existing === undefined) return
-        entries.delete(key)
-        totalChars -= charsOf(existing.draft)
-      }
-
-      /** 清空（测试用：保证每个用例从「没有草稿」开始）。 */
-      function clearDrafts() {
-        entries.clear()
-        totalChars = 0
-      }
-
-      Object.assign(exports, { readDrafts, writeDraft, dropDraft, clearDrafts });
 
     });
     __define("./util/remote.js", (exports, module) => {

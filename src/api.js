@@ -114,6 +114,9 @@ export function readDiff(payload, options) {
   return call('diff', payload, options)
 }
 
+export const readConflict = (payload, options) => call('conflict/read', payload, options)
+export const resolveConflict = (payload, options) => call('conflict/resolve', payload, options)
+
 export function readPreview(payload, options) {
   return call('preview/read', payload, options)
 }

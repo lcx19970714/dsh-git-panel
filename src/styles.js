@@ -1609,6 +1609,20 @@ html[data-platform='darwin'] .dgp-dock-header { padding-top: calc(16px + var(--d
   white-space: pre-line;
 }
 .dgp-push-hint-error:empty { display: none; }
+/* 冲突查看：完整版本按需展开，操作与结果共用一个滚动面。 */
+.dgp-conflict { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto; padding: 12px; gap: 10px; }
+.dgp-conflict-head, .dgp-conflict-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.dgp-conflict-head strong { flex: 1; min-width: 0; }
+.dgp-conflict-head span, .dgp-conflict-note { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.6; margin: 0; }
+.dgp-conflict-body, .dgp-conflict-form, .dgp-conflict-blocks { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.dgp-conflict-sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 8px; min-width: 0; }
+.dgp-conflict-sides > * { min-width: 0; }
+.dgp-conflict-sides summary { cursor: pointer; padding-block: 6px; }
+.dgp-conflict-sides pre { margin: 0 0 6px; padding: 8px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-family: monospace; background: var(--dsw-alias-bg-module-platform); }
+.dgp-conflict-block { display: flex; flex-direction: column; gap: 6px; padding-block: 10px; border-block-start: 1px solid var(--dsw-alias-border-l1); }
+.dgp-conflict-editor { box-sizing: border-box; width: 100%; min-height: 300px; resize: vertical; border: 1px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-xs); padding: 10px; font: 12px/1.7 monospace; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-module-platform); tab-size: 4; }
+.dgp-conflict-editor:focus-visible, .dgp-conflict summary:focus-visible { outline: 2px solid var(--dsw-alias-label-primary); outline-offset: 2px; }
+.dgp-conflict-error { margin: 0; white-space: pre-wrap; color: var(--dsw-alias-state-error-primary); }
 /* 远端仓库详情（右侧） */
 .dgp-detail { display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 12px 14px; overflow: auto; }
 .dgp-detail-top { display: flex; align-items: flex-start; gap: 10px; }

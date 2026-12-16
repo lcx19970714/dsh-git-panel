@@ -170,7 +170,7 @@ test('push 拒绝时明确本地已合并，保留原始失败与合并结果且
   await git(远端, 'config', 'core.bare', 'false')
   const 错误 = await 错误断言(本地, 'git-failed', 'push')
   assert.equal(错误.details.merged, true)
-  assert.match(错误.message, /本地已完成合并.*推送未成功/)
+  assert.match(错误.message, /本地提交及合并结果已保留.*远端核验未指向本次提交/)
   assert.match(错误.message, /branch is currently checked out/)
   assert.deepEqual(错误.details.args, ['push', '-u', 'origin', (await git(本地, 'rev-parse', 'HEAD')) + ':refs/heads/main'])
   assert.equal(错误.details.code, 1)
@@ -188,8 +188,111 @@ test('沿用真实 pre-push hook，失败只调用一次且不重试', async (t)
   await git(本地, 'config', 'core.hooksPath', hooks)
   const 错误 = await 错误断言(本地, 'git-failed', 'push')
   assert.match(错误.message, /sync-hook-rejected/)
+  assert.equal(错误.details.pushOutcome, 'not-synced')
   assert.equal((await readFile(path.join(本地, '.git', 'sync-hook-calls'), 'utf8')).trim(), 'called')
   assert.equal(await git(远端, 'rev-parse', 'main'), 基线)
+})
+
+// 只在临时仓库中制造“远端已更新，但外层 push 非零”的结果。
+// 内层真实 push 禁用本测试 hook，外层仅调用 hook 一次；输出故意混合失败和成功措辞，
+// 核验必须依据远端 OID，而不是匹配 Everything up-to-date 或 disconnect。
+const shellQuote = (值) => "'" + 值.replace(/\\/g, '/').replace(/'/g, "'\\''") + "'"
+async function 安装回执失败Hook(本地, 根, 后续 = '') {
+  const hooks = path.join(根, 'receipt-hooks')
+  const 空hooks = path.join(根, 'empty-hooks')
+  await mkdir(hooks)
+  await mkdir(空hooks)
+  await writeFile(path.join(hooks, 'pre-push'), '#!/bin/sh\n'
+    + 'echo called >> .git/sync-hook-calls\n'
+    + 'sha=$(git rev-parse HEAD) || exit 1\n'
+    + 'git -c core.hooksPath=' + shellQuote(空hooks) + ' push origin "$sha:refs/heads/main" || exit 1\n'
+    + 后续
+    + 'echo "send-pack: unexpected disconnect while reading sideband packet" >&2\n'
+    + 'echo "Everything up-to-date" >&2\nexit 1\n', { mode: 0o755 })
+  await git(本地, 'config', 'core.hooksPath', hooks)
+}
+
+test('push 报错但远端 OID 已匹配：只读核验成功，不重推并修正跟踪状态', async (t) => {
+  const { 本地, 远端, 根 } = await 场景(t)
+  const 新提交 = await 提交(本地, 'receipt.txt', 'receipt\n')
+  await 安装回执失败Hook(本地, 根)
+  const 结果 = await 同步分支(本地)
+  assert.equal(结果.pushed, true)
+  assert.equal(结果.pushVerified, true)
+  assert.equal(await git(远端, 'rev-parse', 'refs/heads/main'), 新提交)
+  assert.equal(await git(本地, 'rev-parse', 'refs/remotes/origin/main'), 新提交)
+  assert.equal(await git(本地, 'rev-parse', '--abbrev-ref', '@{upstream}'), 'origin/main')
+  assert.equal((await readStatus(本地)).sync.state, 'synced')
+  assert.equal((await readFile(path.join(本地, '.git', 'sync-hook-calls'), 'utf8')).trim(), 'called')
+})
+
+test('push 后目标地址改变：停止核验，保留原始报错并明确结果未知，不重推', async (t) => {
+  const { 本地, 远端, 根 } = await 场景(t)
+  const 新提交 = await 提交(本地, 'unknown.txt', 'unknown\n')
+  await 安装回执失败Hook(本地, 根,
+    'git remote set-url --push origin ' + shellQuote(path.join(根, 'unavailable.git')) + ' || exit 1\n')
+  await assert.rejects(() => 同步分支(本地), (错误) => {
+    assert.ok(错误 instanceof GitError)
+    assert.equal(错误.code, 'git-failed')
+    assert.equal(错误.details.stage, 'push')
+    assert.equal(错误.details.pushOutcome, 'unknown')
+    assert.equal(错误.details.pushed, null)
+    assert.match(错误.message, /unexpected disconnect/)
+    assert.match(错误.message, /Everything up-to-date/)
+    return true
+  })
+  assert.equal(await git(远端, 'rev-parse', 'refs/heads/main'), 新提交)
+  assert.equal((await readFile(path.join(本地, '.git', 'sync-hook-calls'), 'utf8')).trim(), 'called')
+})
+
+test('独立 pushurl：核验实际推送仓库而不是 fetch URL', async (t) => {
+  const { 本地, 远端, 根, 基线 } = await 场景(t)
+  const 推送远端 = path.join(根, 'push-origin.git')
+  await git(根, 'clone', '--bare', 远端, 推送远端)
+  await git(本地, 'remote', 'set-url', '--push', 'origin', 推送远端)
+  const 新提交 = await 提交(本地, 'pushurl.txt', 'pushurl\n')
+  // 内层 Git push 自身会更新 tracking；还原它以验证核验逻辑不写入 fetch 仓库的引用。
+  await 安装回执失败Hook(本地, 根,
+    'git update-ref refs/remotes/origin/main ' + 基线 + ' || exit 1\n')
+  await assert.rejects(() => 同步分支(本地), (错误) => {
+    assert.equal(错误.code, 'sync-tracking-unconfirmed')
+    assert.equal(错误.details.stage, 'upstream')
+    assert.equal(错误.details.pushed, true)
+    return true
+  })
+  assert.equal(await git(推送远端, 'rev-parse', 'refs/heads/main'), 新提交)
+  assert.equal(await git(远端, 'rev-parse', 'refs/heads/main'), 基线)
+  assert.equal(await git(本地, 'rev-parse', 'refs/remotes/origin/main'), 基线)
+  assert.equal((await readFile(path.join(本地, '.git', 'sync-hook-calls'), 'utf8')).trim(), 'called')
+})
+
+test('多个 pushurl 部分更新：不能只核验第一个目标便误报成功', async (t) => {
+  const { 本地, 远端, 根, 基线 } = await 场景(t)
+  const 第二远端 = path.join(根, 'second-push-origin.git')
+  await git(根, 'clone', '--bare', 远端, 第二远端)
+  await git(本地, 'remote', 'set-url', '--push', 'origin', 远端)
+  await git(本地, 'remote', 'set-url', '--add', '--push', 'origin', 第二远端)
+  const 新提交 = await 提交(本地, 'partial.txt', 'partial\n')
+  const hooks = path.join(根, 'partial-hooks')
+  const 空hooks = path.join(根, 'partial-empty-hooks')
+  await mkdir(hooks)
+  await mkdir(空hooks)
+  // 只落地第一个目标，同时禁止后续目标的外层 push。每个目标可能各运行一次 hook，
+  // 因而用第一目标专属计数证明没有自动重试，而不假定 Git 对整个命令只调用一次。
+  await writeFile(path.join(hooks, 'pre-push'), '#!/bin/sh\n'
+    + 'if [ ! -f .git/sync-first-target-calls ]; then\n'
+    + 'echo called >> .git/sync-first-target-calls\n'
+    + 'sha=$(git rev-parse HEAD) || exit 1\n'
+    + 'git -c core.hooksPath=' + shellQuote(空hooks) + ' push ' + shellQuote(远端)
+    + ' "$sha:refs/heads/main" || exit 1\nfi\n'
+    + 'echo partial-push-disconnect >&2\nexit 1\n', { mode: 0o755 })
+  await git(本地, 'config', 'core.hooksPath', hooks)
+  const 错误 = await 错误断言(本地, 'git-failed', 'push')
+  assert.equal(错误.details.pushOutcome, 'not-synced')
+  assert.match(错误.message, /partial-push-disconnect/)
+  assert.equal(await git(远端, 'rev-parse', 'refs/heads/main'), 新提交)
+  assert.equal(await git(第二远端, 'rev-parse', 'refs/heads/main'), 基线)
+  assert.equal((await readFile(path.join(本地, '.git', 'sync-first-target-calls'), 'utf8')).trim(), 'called')
 })
 
 test('push 成功后上游设置失败，明确远端已同步而不是误报未推送', async (t) => {

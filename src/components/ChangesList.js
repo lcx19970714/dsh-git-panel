@@ -442,6 +442,7 @@ export function ChangesList(props) {
   function renderGroup(group) {
     const action = groupActionOf(group.key, untrackedMode)
     const busy = pendingGroup !== null && pendingGroup === action
+    const 冲突中 = files.some((file) => file.conflicted)
     const actionButton = action === null
       ? null
       : h('button', {
@@ -449,8 +450,8 @@ export function ChangesList(props) {
         className: 'dgp-group-action',
         'data-dgp-group-action': action,
         'data-busy': busy ? 'true' : undefined,
-        disabled: busy,
-        title: t(action === 'unstage' ? 'group.unstageAll' : 'group.stageAll'),
+        disabled: busy || 冲突中,
+        title: t(冲突中 ? 'commit.unmerged' : action === 'unstage' ? 'group.unstageAll' : 'group.stageAll'),
         'aria-label': t(action === 'unstage' ? 'group.unstageAll' : 'group.stageAll'),
         onClick: (event) => {
           event.preventDefault()

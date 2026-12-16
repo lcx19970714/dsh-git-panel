@@ -18,6 +18,7 @@ const SUITES = [
   { name: 'build', file: 'build.test.mjs', args: [] },
   { name: 'ignore', file: 'ignore.test.mjs', args: [] },
   { name: 'git', file: 'git.test.mjs', args: [path.resolve(HERE, '..', '_sandbox', 'repo')] },
+  { name: 'conflicts', file: 'conflicts.test.mjs', args: [] },
   { name: 'sync', file: 'sync.test.mjs', args: [] },
   { name: 'host', file: 'host.test.mjs', args: [] },
   { name: 'client', file: 'client.test.mjs', args: [] },

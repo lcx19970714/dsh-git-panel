@@ -5451,6 +5451,52 @@ for (const 类型 of ['file', 'dir']) {
   }
 }
 
+for (const 根路径 of ['C:/work/project', 'C:\\工作目录\\项目\\', '/home/project/', '/']) {
+  for (const 类型 of ['dir', 'file']) {
+    for (const 失败 of [false, true]) {
+      test(`文件复制路径：${根路径}/${类型}/${失败 ? '拒绝' : '成功'}`, async () => {
+        const 原导航器 = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
+        const 已写入 = []
+        Object.defineProperty(globalThis, 'navigator', { configurable: true, value: {
+          clipboard: { writeText: async (路径) => {
+            if (失败) throw new Error('NotAllowedError')
+            已写入.push(路径)
+          } }
+        } })
+        try {
+          const 根 = { ...ROOT, path: 根路径 }
+          await withPanel({ routes: {
+            'project/resolve': () => resolveOk([根], 根路径),
+            status: () => sayOk(statusThree()),
+            'tree/list': () => sayOk({ entries: [{ name: '中文 目录', type: 类型 }], truncated: false })
+          } }, async (panel) => {
+            await panel.flush()
+            click(panel.one((node) => isHost(node) && hasClass(node, 'dgp-seg-btn') && textOf(node) === '文件'))
+            await panel.flush()
+            const 行 = panel.one((node) => isHost(node) && attr(node, 'data-dgp-path') === '中文 目录')
+            行.props.onKeyDown({ key: 'ContextMenu', preventDefault() {}, stopPropagation() {} })
+            await panel.flush()
+            assert(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'reveal'), '保留资源管理器菜单')
+            click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'copy-path'))
+            await panel.flush()
+            const 分隔符 = 根路径.includes('\\') ? '\\' : '/'
+            const 预期 = 根路径.replace(/[\\/]+$/, '') + 分隔符 + '中文 目录'
+            eq(已写入, 失败 ? [] : [预期], '复制当前根下的绝对路径')
+            assert(panel.text().includes(失败 ? '复制路径失败' : '已复制路径'), '复制结果可见')
+            assert(panel.one((node) => isHost(node) && attr(node, 'role') === 'status'), '结果可被辅助技术读取')
+            assert(!panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'copy-path'), '操作关闭菜单')
+            eq(panel.router.count('file/reveal'), 0, '复制不能打开资源管理器')
+            eq(panel.router.count('file/read'), 0, '复制不能打开文件')
+          })
+        } finally {
+          if (原导航器) Object.defineProperty(globalThis, 'navigator', 原导航器)
+          else delete globalThis.navigator
+        }
+      })
+    }
+  }
+}
+
 test('文件资源管理器失败可见', async () => {
   await withPanel({ routes: {
     'project/resolve': () => resolveOk([ROOT], PROJECT), status: () => sayOk(statusThree()),
@@ -6751,13 +6797,18 @@ for (const 错误码 of ['sync-conflict', 'dirty-worktree', 'git-auth-failed']) 
       eq(panel.router.count('branch/push') + panel.router.count('branch/pull'), 0, '没有降级裸推或快进拉取')
       const error = textOf(byAttr(panel.tree, 'data-dgp-sync-error', 'true')[0])
       if (错误码 === 'sync-conflict') {
-        assert(error.includes('解决冲突后提交，再同步'))
+        eq(error, '', '冲突状态提示取代过期的同步错误')
         assert(panel.fileRow('conflicted.js') !== null, '冲突文件必须出现在变更列表')
       } else if (错误码 === 'dirty-worktree') assert(error.includes('先提交'))
       else assert(error.includes('真实网络错误'))
-      click(byAttr(panel.tree, 'data-dgp-sync-run', 'true')[0])
-      await panel.flush()
-      eq(panel.router.count('branch/sync'), 2, '只有用户再次点击才重执行')
+      if (错误码 === 'sync-conflict') {
+        eq(byAttr(panel.tree, 'data-dgp-sync-run', 'true').length, 0, '冲突时不给重复同步')
+        assert(byAttr(panel.tree, 'data-dgp-resolve-run', 'true').length === 1)
+      } else {
+        click(byAttr(panel.tree, 'data-dgp-sync-run', 'true')[0])
+        await panel.flush()
+        eq(panel.router.count('branch/sync'), 2, '只有用户再次点击才重执行')
+      }
     })
   })
 }
@@ -7038,6 +7089,52 @@ test('Python 生命周期：切文件停止旧任务、取消旧 poll；启动�
 let passed = 0
 let failed = 0
 let xfailed = 0
+
+test('冲突编辑闭环：逐块采用、切文件保留草稿、保存后标记、清零后等待提交', async () => {
+  let 已解决 = false
+  let 正文 = '<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> incoming\n'
+  let hash = 'h1'
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk({ ...statusThree(), inProgress: 'merge',
+        files: [file({ path: 'conflict.txt', conflicted: !已解决, staged: 已解决, status: 已解决 ? 'M' : 'U' }), file({ path: 'app.js', unstaged: true })],
+        counts: { total: 2, conflicted: 已解决 ? 0 : 1, staged: 已解决 ? 1 : 0, unstaged: 1, untracked: 0 } }),
+      'conflict/read': () => sayOk({ token: 'index1', sides: { base: { kind: 'text', text: 'base\n' }, ours: { kind: 'text', text: 'ours\n' }, theirs: { kind: 'text', text: 'theirs\n' } }, working: { kind: 'text', text: 正文, hash, eol: 'lf', bom: false } }),
+      'file/write': (p) => { 正文 = p.text; hash = 'h2'; return sayOk({ hash }) },
+      'conflict/resolve': () => { 已解决 = true; return sayOk({ resolved: true }) },
+      diff: () => sayOk({ kind: 'text', hunks: [], stats: { adds: 0, dels: 0 } })
+    }
+  }, async (panel) => {
+    const 动作 = (key) => byAttr(panel.tree, 'data-dgp-conflict-action', key)[0]
+    await panel.flush()
+    click(byAttr(panel.tree, 'data-dgp-resolve-run', 'true')[0])
+    await panel.flush()
+    assert(动作('resolve').props.disabled, '仍有标记时不能解决')
+    eq(panel.router.count('diff'), 0, '冲突不调用普通 diff')
+    click(动作('ours-0'))
+    await panel.flush()
+    assert(动作('resolve').props.disabled, '未保存不能解决')
+    click(panel.fileRow('app.js'))
+    await panel.flush()
+    click(panel.fileRow('conflict.txt'))
+    await panel.flush()
+    const 编辑 = panel.one((node) => isHost(node) && node.type === 'textarea' && attr(node, 'name') === 'result')
+    eq(编辑.props.value, 'ours\n', '切文件保留冲突草稿')
+    click(动作('save'))
+    await panel.flush()
+    eq(panel.router.payloads('file/write')[0], { rootPath: PROJECT, path: 'conflict.txt', text: 'ours\n', expectedHash: 'h1', eol: 'lf', bom: false })
+    eq(动作('resolve').props.disabled, false)
+    click(动作('resolve'))
+    await panel.flush()
+    eq(panel.router.payloads('conflict/resolve'), [{ rootPath: PROJECT, path: 'conflict.txt', token: 'index1', expectedHash: 'h2' }])
+    eq(panel.router.count('commit'), 0)
+    eq(panel.router.count('branch/sync'), 0)
+    assert(panel.text().includes('填写说明并提交以完成合并'))
+    eq(byAttr(panel.tree, 'data-dgp-resolve-run', 'true').length, 0)
+  })
+})
 
 for (const item of cases) {
   try {

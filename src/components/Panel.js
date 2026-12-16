@@ -26,6 +26,7 @@ import { useSnapshotResource } from '../ui/useSnapshotResource.js'
 import { RepoList } from './RepoList.js'
 import { ChangesList } from './ChangesList.js'
 import { FileTree } from './FileTree.js'
+import { ConflictView } from './ConflictView.js'
 import { DiffView } from './DiffView.js'
 import { FileEditor } from './FileEditor.js'
 import { MediaPreview, mediaKind } from './MediaPreview.js'
@@ -622,7 +623,7 @@ export function Panel(props) {
   const mediaOldPath = oldStatus === 'R' || oldStatus === 'C' ? diffEntry.oldPath : undefined
   const previewChange = !diffEntry?.conflicted && (mediaKind(diffPath) !== null || mediaKind(mediaOldPath) !== null)
   useEffect(() => {
-    if (mode !== MODE.changes || previewChange) return undefined
+    if (mode !== MODE.changes || previewChange || diffEntry?.conflicted) return undefined
     if (diffPath === '') {
       setDiff(null)
       setDiffLoading(false)
@@ -655,7 +656,7 @@ export function Panel(props) {
         if (diffSeq.isLatest(token)) setDiffLoading(false)
       })
     return () => controller.abort()
-  }, [mode, diffRootPath, diffPath, diffSide, previewChange, contextLines, ignoreWhitespace, diffSeq, diffNonce])
+  }, [mode, diffRootPath, diffPath, diffSide, previewChange, diffEntry?.conflicted, contextLines, ignoreWhitespace, diffSeq, diffNonce])
 
   /* ====================== 编辑器草稿 / 保存（文件模式） ====================== */
 
@@ -2369,10 +2370,17 @@ export function Panel(props) {
           })
           : null,
         // 日常不同步状态统一一个动作；synced / unknown 不占空间。
-        status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || remoteAction.busy || remoteAction.error !== null)
+        status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || status.counts.conflicted > 0 || status.inProgress != null || remoteAction.busy || remoteAction.error !== null)
           ? h(PushHint, {
             branch: status.branch,
             sync: status.sync,
+            conflicted: status.counts.conflicted,
+            inProgress: status.inProgress ?? null,
+            onResolve: () => {
+              setFilter('')
+              setCollapsedGroups({ ...collapsedGroups, conflicted: false })
+              selectEntry(status.files.find((file) => file.conflicted), 'conflicted')
+            },
             t,
             onSync: 同步当前分支,
             onCleanup: cleanupBranchNow,
@@ -2388,7 +2396,9 @@ export function Panel(props) {
           : h(CommitBox, {
             message: commitMessage,
             stagedCount,
+            conflictedCount: status?.counts.conflicted ?? 0,
             changeCount,
+            operation: status?.inProgress ?? null,
             mergePending: status?.inProgress === 'merge',
             busy: commitBusy,
             generating: commitGenerating,
@@ -2515,6 +2525,13 @@ export function Panel(props) {
           icon: 'file-diff',
           title: t(allReposHidden ? 'roots.noVisible' : 'viewer.placeholderDiff')
         }))
+    } else if (changesSelection.entry.conflicted) {
+      rightPane = h(ConflictView, {
+        key: diffRootPath + ':' + diffPath,
+        rootPath: diffRootPath, path: diffPath,
+        onResolved: async () => { await refreshRepository(); setDiffNonce((n) => n + 1) },
+        onOpenFile: () => openRepositoryFiles(diffRootPath, diffPath), t
+      })
     } else if (previewChange) {
       rightPane = h(MediaPreview, {
         rootPath: diffRootPath, path: diffPath, oldPath: mediaOldPath, scope: diffSide, revision: diffNonce, t

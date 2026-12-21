@@ -75,6 +75,7 @@ import {
   branchCommits,
   branchDiffText,
   pullBranch,
+  拉取自分支,
   remoteTrackingRefs,
   deleteBranch
 } from './host/git.js'
@@ -155,6 +156,7 @@ export const ENDPOINTS = Object.freeze([
   'branch/switch',
   'branch/track',
   'branch/pull',
+  'branch/pull-from',
   'branch/create',
   'branch/push',
   'branch/sync',
@@ -1335,6 +1337,21 @@ function createDispatcher(ctx) {
     return result
   }
 
+  /** 从本地或远端分支拉取代码并合并到当前分支。 */
+  async function branchPullFrom(request, signal) {
+    const rootPath = requireAbsolute(request.rootPath, 'rootPath')
+    const source = requireString(request.source, 'source')
+    const remote = request.remote === null ? null : requireString(request.remote, 'remote')
+    const repo = await resolveRepo(rootPath)
+    if (!repo?.repoRoot) throw await notARepositoryError(rootPath)
+    if (repo.bare) throw new GitError('not-a-repository', `裸仓库没有工作区：${normalizeSlashes(rootPath)}`)
+    try {
+      return await 拉取自分支(normalizeSlashes(repo.repoRoot), { source, remote }, { signal })
+    } finally {
+      clearStatusCache()
+    }
+  }
+
   /* 创建 PR ---------------------------------------------------------- */
 
   /** 目标分支排序：dev / main / master 优先，其余按自然序。 */
@@ -1702,6 +1719,7 @@ function createDispatcher(ctx) {
     'branch/switch': (request, signal) => branchSwitch(request, signal),
     'branch/track': (request, signal) => branchTrack(request, signal),
     'branch/pull': (request, signal) => branchPull(request, signal),
+    'branch/pull-from': (request, signal) => branchPullFrom(request, signal),
     'branch/create': (request, signal) => branchCreate(request, signal),
     'branch/push': (request, signal) => branchPush(request, signal),
     'branch/sync': (request, signal) => 分支同步(request, signal),
@@ -1927,7 +1945,6 @@ function acquireRoutes(ctx) {
     for (const dispose of disposers) if (typeof dispose === 'function') dispose()
   }
 }
-
 
 
 

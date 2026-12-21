@@ -1886,6 +1886,99 @@ export async function pullBranch(repoRoot, options = {}) {
   }
 }
 
+/* --------------------------------------------------------- 拉取自其他分支 */
+
+/**
+ * 把另一条分支的代码拉进当前分支：`git merge`，冲突时保留现场。
+ *
+ * 来源可以是本地分支，也可以是远端跟踪分支；远端来源先 fetch 对应 remote，
+ * 保证合并的是远端当前提交而不是旧引用。不自动 stash、rebase、提交或重试。
+ * 工作区不干净、存在未完成 Git 操作、来源就是当前分支时明确拒绝。
+ *
+ * @param {string} repoRoot
+ * @param {{source: string, remote: string|null}} request
+ * @param {{signal?: AbortSignal, timeoutMs?: number}} options
+ */
+export async function 拉取自分支(repoRoot, request, options = {}) {
+  const { signal, timeoutMs = PUSH_TIMEOUT_MS } = options
+  const 来源 = request?.source
+  const 远端 = request?.remote
+  if (typeof 来源 !== 'string' || 来源 === '') throw new GitError('bad-request', '缺少来源分支')
+  if (远端 !== null && (typeof 远端 !== 'string' || 远端 === '')) {
+    throw new GitError('bad-request', '远端名必须是非空字符串或 null')
+  }
+
+  const 当前 = await readHead(repoRoot)
+  if (当前.detached === true || 当前.branch === null) {
+    throw new GitError('detached-head', '当前不在任何分支上：先切到一个分支再拉取')
+  }
+  if (当前.head === null) throw new GitError('unborn', '还没有任何提交：先提交一次再拉取')
+  if (远端 === null && 来源 === 当前.branch) {
+    throw new GitError('bad-request', '不能从当前分支自身拉取')
+  }
+
+  const 完整引用 = 远端 === null
+    ? 'refs/heads/' + 来源
+    : 'refs/remotes/' + 远端 + '/' + 来源
+  const 引用校验 = await runGit(repoRoot, ['check-ref-format', 完整引用], { signal, allowFailure: true })
+  if (引用校验.code !== 0) throw new GitError('bad-request', '来源分支名不合法：' + 来源)
+
+  if (远端 !== null) {
+    const 远端列表 = await runGit(repoRoot, ['remote'], { signal })
+    if (!远端列表.stdout.toString('utf8').split('\n').map((项) => 项.trim()).includes(远端)) {
+      throw new GitError('bad-request', '没有配置这个远端：' + 远端)
+    }
+  }
+
+  const 进行中 = readInProgress(await readGitDir(repoRoot, signal))
+  if (进行中 !== null) {
+    throw new GitError('operation-in-progress', '有 ' + 进行中 + ' 操作尚未完成：请先解决并提交，或自行中止后再拉取')
+  }
+  const 工作区 = await readWorkingEntries(repoRoot, signal)
+  if (工作区.files.length > 0 || 工作区.truncated) {
+    throw new GitError('working-tree-dirty', '工作区或暂存区有未提交的改动：请先提交后再拉取')
+  }
+
+  if (远端 !== null) {
+    await runGit(repoRoot, ['fetch', '--no-tags', 远端], { signal, timeoutMs })
+  }
+  const 存在 = await runGit(repoRoot, ['rev-parse', '--verify', '--quiet', 完整引用 + '^{commit}'], {
+    signal,
+    allowFailure: true
+  })
+  if (存在.code !== 0) throw new GitError('source-not-found', '找不到来源分支：' + (远端 === null ? 来源 : 远端 + '/' + 来源))
+
+  try {
+    await runGit(repoRoot, ['-c', 'merge.ff=true', 'merge', '--no-edit', '--no-autostash', 完整引用], {
+      signal,
+      timeoutMs
+    })
+  } catch (错误) {
+    if (错误 instanceof GitError && ['aborted', 'timeout'].includes(错误.code)) throw 错误
+    const 未合并 = await runGit(repoRoot, ['ls-files', '--unmerged', '-z'])
+    if (未合并.stdout.length > 0) {
+      throw new GitError(
+        'merge-conflict',
+        '从 ' + (远端 === null ? 来源 : 远端 + '/' + 来源) + ' 拉取时发生冲突：请解决冲突并提交完成合并',
+        错误.details
+      )
+    }
+    throw 错误
+  }
+
+  const 之后 = await readHead(repoRoot)
+  return {
+    branch: 之后.branch,
+    source: 远端 === null ? 来源 : 远端 + '/' + 来源,
+    head: 之后.head,
+    previousHead: 当前.head,
+    updated: 之后.head !== 当前.head,
+    upstream: 之后.upstream,
+    ahead: 之后.ahead,
+    behind: 之后.behind
+  }
+}
+
 /* ------------------------------------------------------- 创建 PR 的本地信息 */
 
 const REMOTE_URL_PATTERNS = [

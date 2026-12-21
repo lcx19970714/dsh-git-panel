@@ -378,6 +378,11 @@ export function pullBranch(payload, options) {
   return call('branch/pull', payload, withTimeout(options, 300_000))
 }
 
+/** 把另一条分支的代码拉进当前分支（远端来源先 fetch，冲突保留现场）。 */
+export function pullFromBranch(payload, options) {
+  return call('branch/pull-from', payload, withTimeout(options, 300_000))
+}
+
 /** 当前安装的插件版本（本地读，不联网）。 */
 export function pluginInfo(payload, options) {
   return call('plugin/info', payload, options)

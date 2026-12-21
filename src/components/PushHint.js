@@ -2,7 +2,7 @@
 import { h } from '../platform.js'
 
 export function PushHint(props) {
-  const { branch, sync, t, onSync, onCleanup, busy, error, conflicted = 0, inProgress = null, onResolve } = props
+  const { branch, sync, t, onSync, onCleanup, busy, blocked = false, error, conflicted = 0, inProgress = null, onResolve } = props
   const 冲突中 = conflicted > 0
   const 操作中 = inProgress !== null
   const deleted = sync.state === 'remote-deleted'
@@ -23,7 +23,7 @@ export function PushHint(props) {
         'data-size': 'sm',
         'data-variant': 'primary',
         ...(冲突中 ? { 'data-dgp-resolve-run': 'true' } : deleted ? { 'data-dgp-cleanup-run': 'true' } : { 'data-dgp-sync-run': 'true' }),
-        disabled: busy === true,
+        disabled: busy === true || blocked === true,
         onClick: () => { if (!busy) (冲突中 ? onResolve : deleted ? onCleanup : onSync)() }
       }, t(冲突中 ? 'conflict.inspect' : deleted ? (busy ? 'sync.cleaning' : 'sync.cleanupRun') : (busy ? 'sync.running' : 'sync.run')))) : null,
     !冲突中 && !操作中 && deleted ? h('p', { className: 'dgp-push-hint-after' }, t('sync.deletedAfter')) : null,

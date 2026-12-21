@@ -6,7 +6,7 @@
  * 分支菜单的取数、切换与创建都通过 props 交给 Panel：这里只负责交互与错误呈现，
  * 切换失败（例如本地改动会被覆盖）原样显示 git 的话，让用户自己决定怎么处理。
  */
-import { h, useRef, useState } from '../platform.js'
+import { h, Fragment, useRef, useState } from '../platform.js'
 import { usePref } from '../store.js'
 import { Icon } from '../ui/Icon.js'
 import { MenuItem, MenuLabel, PopupMenu } from '../ui/Menu.js'
@@ -32,6 +32,8 @@ function emptyBranchMenu(root, rect, seq) {
     creating: false,
     fetching: false,
     pulling: false,
+    pullFromOpen: false,
+    pullingFrom: null,
     name: '',
     base: 'HEAD',       // 创建基准；'HEAD' = 从当前 HEAD 建（零风险路径）
     checkout: true,     // 建完是否立刻切过去
@@ -88,7 +90,7 @@ const PROGRESS_KEYS = {
 const BRANCH_FILTER_THRESHOLD = 8
 
 export function RepoList(props) {
-  const { roots, activeRootId, open, stats, onToggleOpen, onSelect, onOpenFiles, onAdd, onHide, onUnhide, onRemove, onLoadBranches, onSwitchBranch, onTrackBranch, onPullBranch, onFetchBranches, onCreateBranch, t } = props
+  const { roots, activeRootId, open, stats, onToggleOpen, onSelect, onOpenFiles, onAdd, onHide, onUnhide, onRemove, onLoadBranches, onSwitchBranch, onTrackBranch, onPullBranch, onPullFromBranch, onFetchBranches, onCreateBranch, t } = props
   const [formOpen, setFormOpen] = useState(false)
   const [showHidden, setShowHidden] = usePref('repositoriesShowHidden')
   const [contextMenu, setContextMenu] = useState(null)
@@ -212,6 +214,17 @@ export function RepoList(props) {
     })
   }
 
+  const openPullFrom = () => {
+    patchMenu({ pullFromOpen: true, pullingFrom: null, error: null })
+  }
+
+  const runPullFrom = (menu, item) => {
+    patchMenu({ pullingFrom: item.key, error: null })
+    onPullFromBranch(menu.root, item.request).then(() => closeMenuFor(menu), (error) => {
+      patchMenuFor(menu, { pullingFrom: null, error: error.message })
+    })
+  }
+
   /** 拉取远程更新（git fetch）后重读分支列表：别人新推的分支这时才会出现。 */
   const fetchRemote = (menu) => {
     patchMenu({ fetching: true, error: null, blocked: null })
@@ -275,7 +288,7 @@ export function RepoList(props) {
     { label: t('branch.remoteTag'), active: branch.remote !== null }
   ]
 
-  const menuBusy = branchMenu !== null && (branchMenu.switching !== null || branchMenu.creating || branchMenu.fetching || branchMenu.pulling)
+  const menuBusy = branchMenu !== null && (branchMenu.switching !== null || branchMenu.creating || branchMenu.fetching || branchMenu.pulling || branchMenu.pullingFrom !== null)
   const createName = branchMenu === null ? '' : stripWrappingQuotes(branchMenu.name)
   /**
    * 创建区的现状提示。三件事各自独立，所以分开渲染而不是拼一坨：
@@ -309,9 +322,80 @@ export function RepoList(props) {
   const listedBranches = branchFilter === ''
     ? menuBranches
     : menuBranches.filter((branch) => branch.name.toLowerCase().includes(branchFilter))
+  const pullFromLocal = branchMenu === null
+    ? []
+    : branchMenu.list.filter((branch) => branch.local === true && branch.name !== branchMenu.current)
+  const pullFromRemote = branchMenu === null
+    ? []
+    : branchMenu.list.filter((branch) => branch.remote !== null && branch.name !== branchMenu.current)
+  const pullFromNodes = []
+  if (branchMenu !== null && branchMenu.pullFromOpen) {
+    pullFromNodes.push(h(MenuLabel, { key: 'pull-from-title' }, t('branch.pullFromTitle', {
+      branch: branchMenu.current ?? t('root.noBranch')
+    })))
+    pullFromNodes.push(h(MenuLabel, { key: 'pull-from-hint' }, t('branch.pullFromHint')))
+    if (pullFromLocal.length > 0) {
+      pullFromNodes.push(h(MenuLabel, { key: 'pull-from-local' }, t('branch.pullFromLocal')))
+      for (const branch of pullFromLocal) {
+        const key = 'local:' + branch.name
+        pullFromNodes.push(h(MenuItem, {
+          key,
+          icon: 'git-branch',
+          label: branch.name,
+          badges: [{ label: t('branch.localTag'), active: true }],
+          disabled: menuBusy,
+          dataKey: 'pull-from-local:' + branch.name,
+          onClick: () => runPullFrom(branchMenu, { key, request: { source: branch.name, remote: null } })
+        }))
+      }
+    }
+    if (pullFromRemote.length > 0) {
+      pullFromNodes.push(h(MenuLabel, { key: 'pull-from-remote' }, t('branch.pullFromRemote')))
+      for (const branch of pullFromRemote) {
+        const key = 'remote:' + branch.remote + '/' + branch.name
+        pullFromNodes.push(h(MenuItem, {
+          key,
+          icon: 'git-branch',
+          label: branch.remote + '/' + branch.name,
+          badges: [{ label: t('branch.remoteTag'), active: true }],
+          disabled: menuBusy,
+          dataKey: 'pull-from-remote:' + branch.remote + '/' + branch.name,
+          onClick: () => runPullFrom(branchMenu, {
+            key,
+            request: { source: branch.name, remote: branch.remote }
+          })
+        }))
+      }
+    }
+    if (pullFromLocal.length === 0 && pullFromRemote.length === 0) {
+      pullFromNodes.push(h(MenuLabel, { key: 'pull-from-empty' }, t('branch.pullFromEmpty')))
+    }
+    pullFromNodes.push(h('div', { key: 'pull-from-sep', className: 'dgp-menu-sep', role: 'separator' }))
+    pullFromNodes.push(h(MenuItem, {
+      key: 'pull-from-back',
+      icon: 'chevron-left',
+      label: t('branch.pullFromBack'),
+      disabled: menuBusy,
+      dataKey: 'pull-from-back',
+      onClick: () => patchMenu({ pullFromOpen: false, pullingFrom: null, error: null })
+    }))
+    if (branchMenu.pullingFrom !== null) {
+      const item = pullFromLocal.find((branch) => 'local:' + branch.name === branchMenu.pullingFrom)
+        ?? pullFromRemote.find((branch) => 'remote:' + branch.remote + '/' + branch.name === branchMenu.pullingFrom)
+      pullFromNodes.push(h(MenuLabel, { key: 'pull-from-running' }, t('branch.pullFromRunning', {
+        source: item === undefined ? branchMenu.pullingFrom : (item.local === true ? item.name : item.remote + '/' + item.name)
+      })))
+    }
+    if (branchMenu.error !== null) {
+      pullFromNodes.push(h(MenuLabel, { key: 'pull-from-error' }, t('branch.failed', { message: branchMenu.error })))
+    }
+  }
   const branchMenuNode = branchMenu === null
     ? null
-    : h(PopupMenu, { open: true, anchorRect: branchMenu.rect, onClose: closeBranches, minWidth: 240 },
+    : branchMenu.pullFromOpen
+      ? h(PopupMenu, { open: true, anchorRect: branchMenu.rect, onClose: closeBranches, minWidth: 240 },
+        h(Fragment, null, ...pullFromNodes))
+      : h(PopupMenu, { open: true, anchorRect: branchMenu.rect, onClose: closeBranches, minWidth: 240 },
       h(MenuLabel, null, t('branch.title', { name: branchMenu.root.name })),
       h(MenuItem, {
         icon: 'refresh',
@@ -319,6 +403,13 @@ export function RepoList(props) {
         disabled: menuBusy,
         dataKey: 'pull-branch',
         onClick: () => pullCurrent(branchMenu)
+      }),
+      h(MenuItem, {
+        icon: 'git-merge',
+        label: t('branch.pullFrom'),
+        disabled: menuBusy,
+        dataKey: 'pull-from',
+        onClick: openPullFrom
       }),
       h(MenuItem, {
         icon: 'sync',

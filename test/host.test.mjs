@@ -645,6 +645,98 @@ test('拉取当前分支：只允许快进；分叉、没有上游、工作区�
   )
 })
 
+test('拉取自其他分支：本地与远端来源合并到当前分支，冲突保留现场并拒绝脏工作区', async () => {
+  const { 拉取自分支, readHead } = await import('../host/git.js')
+  const platform = path.join(tempDir('dgp-pullfrom-platform-'), 'repo.git')
+  execFileSync('git', ['init', '--bare', '-q', platform], { stdio: 'pipe' })
+  execFileSync('git', ['--git-dir', platform, 'symbolic-ref', 'HEAD', 'refs/heads/main'], { stdio: 'pipe' })
+
+  const work = makeRepo(path.join(tempDir('dgp-pullfrom-work-'), 'repo'))
+  const g = (...args) => execFileSync('git', args, { cwd: work, stdio: 'pipe' })
+  g('remote', 'add', 'origin', platform)
+  g('push', '-q', '-u', 'origin', 'main')
+
+  g('checkout', '-q', '-b', 'feature')
+  writeFileSync(path.join(work, 'feature.txt'), 'from feature\n')
+  g('add', '-A')
+  g('commit', '-qm', 'feature commit')
+  g('checkout', '-q', 'main')
+  writeFileSync(path.join(work, 'main.txt'), 'from main\n')
+  g('add', '-A')
+  g('commit', '-qm', 'main commit')
+
+  const before = await readHead(work)
+  const merged = await 拉取自分支(work, { source: 'feature', remote: null })
+  assert.equal(merged.branch, 'main')
+  assert.equal(merged.source, 'feature')
+  assert.equal(merged.updated, true)
+  assert.notEqual(merged.head, before.head, '非快进合并应产生新的合并提交')
+  assert.ok(existsSync(path.join(work, 'feature.txt')), '当前分支应拿到来源分支的文件')
+  assert.equal(merged.branch, before.branch)
+
+  // 工作区不干净：不自动 stash，也不开始合并
+  writeFileSync(path.join(work, 'main.txt'), 'dirty\n')
+  await assert.rejects(
+    () => 拉取自分支(work, { source: 'feature', remote: null }),
+    (error) => error.code === 'working-tree-dirty'
+  )
+  g('restore', '--', 'main.txt')
+
+  // 来源就是当前分支：直接拒绝
+  await assert.rejects(
+    () => 拉取自分支(work, { source: 'main', remote: null }),
+    (error) => error.code === 'bad-request'
+  )
+
+  // 远端来源：本地还没有 origin/remote-only 的跟踪引用，拉取时必须先 fetch
+  g('push', '-q', 'origin', 'feature')
+  const other = path.join(tempDir('dgp-pullfrom-other-'), 'other')
+  execFileSync('git', ['clone', '-q', platform, other], { stdio: 'pipe' })
+  const o = (...args) => execFileSync('git', args, { cwd: other, stdio: 'pipe' })
+  o('config', 'user.email', 'o@b.c')
+  o('config', 'user.name', 'o')
+  o('checkout', '-q', '-b', 'remote-only')
+  writeFileSync(path.join(other, 'remote.txt'), 'from remote\n')
+  o('add', '-A')
+  o('commit', '-qm', 'remote commit')
+  o('push', '-q', 'origin', 'remote-only')
+
+  const remoteMerged = await 拉取自分支(work, { source: 'remote-only', remote: 'origin' })
+  assert.equal(remoteMerged.source, 'origin/remote-only')
+  assert.ok(existsSync(path.join(work, 'remote.txt')), '远端来源应先 fetch 再合并')
+
+  const rpcUpToDate = await callOk('branch/pull-from', { rootPath: work, source: 'feature', remote: null })
+  assert.equal(rpcUpToDate.updated, false, '已经包含的来源分支不应产生新提交')
+  const missingRemote = await callFail('branch/pull-from', { rootPath: work, source: 'feature' })
+  assert.equal(missingRemote.code, 'bad-request', 'remote 必须显式给出 null 或远端名')
+
+  await assert.rejects(
+    () => 拉取自分支(work, { source: 'does-not-exist', remote: null }),
+    (error) => error.code === 'source-not-found'
+  )
+
+  // 冲突：合并停下，索引保留未合并条目；不能在上一个操作未完成时再次拉取
+  const conflicted = makeRepo(path.join(tempDir('dgp-pullfrom-conflict-'), 'repo'))
+  const c = (...args) => execFileSync('git', args, { cwd: conflicted, stdio: 'pipe' })
+  c('checkout', '-q', '-b', 'conflict')
+  writeFileSync(path.join(conflicted, 'hello.txt'), 'from conflict\n')
+  c('add', '-A')
+  c('commit', '-qm', 'conflict side')
+  c('checkout', '-q', 'main')
+  writeFileSync(path.join(conflicted, 'hello.txt'), 'from main side\n')
+  c('add', '-A')
+  c('commit', '-qm', 'main side')
+  await assert.rejects(
+    () => 拉取自分支(conflicted, { source: 'conflict', remote: null }),
+    (error) => error.code === 'merge-conflict'
+  )
+  assert.ok(existsSync(path.join(conflicted, '.git', 'MERGE_HEAD')), '冲突必须保留 merge 现场')
+  await assert.rejects(
+    () => 拉取自分支(conflicted, { source: 'conflict', remote: null }),
+    (error) => error.code === 'operation-in-progress'
+  )
+})
+
 test('插件版本与更新检查：本地版本取 package.json，最新版本严格比较，失败明确报错', async () => {
   const { pluginInfo, compareVersions, checkPluginUpdate } = await import('../host/plugin-meta.js')
   const pkgText = readFileSync(new URL('../package.json', import.meta.url), 'utf8')

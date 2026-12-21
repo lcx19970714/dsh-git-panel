@@ -1144,6 +1144,7 @@ function statusThree() {
     branch: 'main',
     head: 'abc1234',
     detached: false,
+    remoteUrl: 'git@github.com:alice/app.git',
     upstream: 'origin/main',
     ahead: 1,
     behind: 0,
@@ -3305,6 +3306,78 @@ test('用例 1O：分支菜单区分本地与仅远程，可跟踪远程分支�
   })
 })
 
+test('分支菜单拉取自：列出其他本地/远端分支，选择后合并到当前分支', async () => {
+  const pulls = []
+  let attempts = 0
+  await withPanel({
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk(statusThree()),
+      'branches/list': () => sayOk(branchesOk([
+        { name: 'main', local: true, current: true, remote: 'origin', upstream: 'origin/main', ahead: 0, behind: 0 },
+        { name: 'dev', local: true, current: false, remote: 'origin', upstream: null, ahead: 0, behind: 0 },
+        { name: 'remote-only', local: false, current: false, remote: 'origin', upstream: null, ahead: 0, behind: 0 }
+      ])),
+      'branch/pull-from': (payload) => {
+        pulls.push(payload)
+        attempts += 1
+        if (attempts === 1) return sayFail('working-tree-dirty', '工作区或暂存区有未提交的改动：请先提交后再拉取')
+        return sayOk({
+          branch: 'main',
+          source: payload.remote === null ? payload.source : payload.remote + '/' + payload.source,
+          head: 'bbb2222',
+          previousHead: 'aaa1111',
+          updated: true,
+          upstream: 'origin/main',
+          ahead: 0,
+          behind: 0
+        })
+      }
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const openBranches = () => {
+      click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-branch') !== undefined))
+    }
+    openBranches()
+    await panel.flush()
+    assert(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from') !== null,
+      '分支菜单应有「拉取自」')
+    click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from'))
+    await panel.flush()
+
+    const localDev = panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-local:dev')
+    const remoteDev = panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-remote:origin/dev')
+    const remoteOnly = panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-remote:origin/remote-only')
+    assert(localDev !== null && remoteDev !== null && remoteOnly !== null, '应列出本地与远端来源')
+    assert(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-local:main') === null,
+      '当前分支不能作为来源')
+    assert(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-remote:origin/main') === null,
+      '当前分支的同名远端也不能作为来源')
+
+    click(localDev)
+    await panel.flush()
+    eq(pulls[0], { rootPath: PROJECT, source: 'dev', remote: null })
+    assert(textOf(panel.tree).includes('工作区或暂存区有未提交的改动'), '失败原因应留在菜单里')
+    assert(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-local:dev') !== null,
+      '失败后仍停留在来源选择里')
+
+    click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-local:dev'))
+    await panel.flush()
+    eq(pulls.length, 2)
+    assert(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from') === null,
+      '成功后关闭菜单')
+
+    openBranches()
+    await panel.flush()
+    click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from'))
+    await panel.flush()
+    click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-remote:origin/remote-only'))
+    await panel.flush()
+    eq(pulls[2], { rootPath: PROJECT, source: 'remote-only', remote: 'origin' })
+  })
+})
+
 test('用例 1P：粘贴带引号的路径/分支名会自动去掉引号', async () => {
   const addedRoots = []
   const createdBranches = []
@@ -4129,7 +4202,7 @@ test('用例 1V4：提示条里点「同步」就推完了，并给出成功确�
     storage: createFakeStorage(),
     routes: {
       'project/resolve': () => resolveOk([ROOT], PROJECT),
-      status: () => sayOk(statusWithSync(sync)),
+      status: () => sayOk({ ...statusWithSync(sync), remoteUrl: 'git@github.com:alice/app.git' }),
       'branch/sync': (payload) => {
         pushes.push(payload)
         sync = { state: 'synced', ahead: 0, behind: 0 }
@@ -4327,6 +4400,46 @@ test('用例 1V9：提交后自动同步默认开；设置里关掉之后提交�
     await panel.flush()
     eq(commits.length, 2, '第二次提交仍然成功')
     eq(pushes.length, 1, '关掉之后提交不应再自动同步')
+  })
+})
+
+test('用例 1V10：没有配置 origin 的本地仓库提交后不调用同步，只保留本地提交', async () => {
+  const commits = []
+  const pushes = []
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk({
+        ...statusWithSync({ state: 'unknown', ahead: 0, behind: 0 }),
+        remoteUrl: null,
+        upstream: null
+      }),
+      commit: (payload) => {
+        commits.push(payload)
+        return sayOk({ head: 'def5678', subject: payload.message })
+      },
+      'branch/sync': (payload) => {
+        pushes.push(payload)
+        return sayOk({ branch: 'feat/x', head: 'def5678', upstream: 'origin/feat/x', output: '' })
+      },
+      'models/list': () => sayOk({ models: [], failed: [] }),
+      'settings/get': () => sayOk({ commitModel: null, reviewModel: null }),
+      'accounts/list': () => sayOk({ accounts: [], providers: [] })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const input = panel.one((node) => isHost(node) && attr(node, 'data-dgp-commit') === 'input')
+    input.props.onChange({ target: { value: 'chore: local only' } })
+    await panel.flush()
+    click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-commit') === 'submit'))
+    await panel.flush()
+    eq(commits.length, 1, '应提交一次')
+    eq(pushes.length, 0, '没有远端时不应调用同步')
+    const statusNode = panel.one((node) => isHost(node) && attr(node, 'data-dgp-commit') === 'status')
+    assert(statusNode !== null, '提交结果应显示')
+    assert(textOf(statusNode).includes('chore: local only'), '提交成功提示应保留')
+    eq(attr(statusNode, 'data-tone'), 'info', '不应出现「没有配置远端」的错误提示')
   })
 })
 
@@ -6740,6 +6853,229 @@ test('提交在途切仓库：提交后只同步原仓库，不同步新选中�
     eq(panel.router.payloads('branch/sync'), [{ rootPath: PROJECT }])
     eq(byAttr(panel.tree, 'data-dgp-commit', 'input')[0].props.value, 'new repository draft', '原仓库完成不能清空新仓库草稿')
     assert(!textOf(byAttr(panel.tree, 'data-dgp-commit', 'status')[0]).includes('keep repository'), '原仓库成功提示不能串到新仓库')
+  })
+})
+
+test('不同仓库可以同时生成提交说明，结果只写回各自仓库', async () => {
+  const 生成中 = new Map()
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT, ROOT_OTHER], PROJECT),
+      status: ({ rootPath }) => sayOk({ ...statusThree(), repoRoot: rootPath, branch: rootPath === PROJECT ? ROOT.branch : ROOT_OTHER.branch }),
+      'commit/message': ({ rootPath }) => new Promise((resolve) => { 生成中.set(rootPath, resolve) })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const 生成按钮 = () => byAttr(panel.tree, 'data-dgp-commit', 'generate')[0]
+    const 输入框 = () => byAttr(panel.tree, 'data-dgp-commit', 'input')[0]
+    const 切仓库 = async (id) => {
+      click(byAttr(panel.tree, 'data-dgp-repo', id)[0])
+      await panel.flush()
+    }
+
+    click(生成按钮())
+    await panel.flush()
+    await 切仓库(ROOT_OTHER.id)
+    eq(attr(生成按钮(), 'disabled'), false, '另一个仓库不应被原仓库的生成阻塞')
+    click(生成按钮())
+    await panel.flush()
+    eq(panel.router.payloads('commit/message'), [{ rootPath: PROJECT }, { rootPath: ROOT_OTHER.path }], '两个仓库都发起了生成')
+
+    生成中.get(ROOT_OTHER.path)(sayOk({ message: 'feat: other', model: 'p/m', source: 'staged' }))
+    await panel.flush()
+    eq(attr(输入框(), 'value'), 'feat: other', 'B 的结果写入 B')
+    生成中.get(PROJECT)(sayOk({ message: 'feat: project', model: 'p/m', source: 'staged' }))
+    await panel.flush()
+    eq(attr(输入框(), 'value'), 'feat: other', 'A 完成不能覆盖正在查看的 B')
+    await 切仓库(ROOT.id)
+    eq(attr(输入框(), 'value'), 'feat: project', '切回 A 能看到 A 的生成结果')
+  })
+})
+
+test('不同仓库可以同时提交，各自完成自己的同步且草稿互不影响', async () => {
+  const 提交中 = new Map()
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT, ROOT_OTHER], PROJECT),
+      status: ({ rootPath }) => sayOk({ ...statusThree(), repoRoot: rootPath, branch: rootPath === PROJECT ? ROOT.branch : ROOT_OTHER.branch }),
+      commit: ({ rootPath, message }) => new Promise((resolve) => { 提交中.set(rootPath, () => resolve(sayOk({ head: rootPath === PROJECT ? 'aaaa111' : 'bbbb222', subject: message }))) }),
+      'branch/sync': ({ rootPath }) => sayOk({ branch: rootPath === PROJECT ? ROOT.branch : ROOT_OTHER.branch, head: 'abc1234', upstream: 'origin/main', output: '' })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const 输入框 = () => byAttr(panel.tree, 'data-dgp-commit', 'input')[0]
+    const 提交按钮 = () => byAttr(panel.tree, 'data-dgp-commit', 'submit')[0]
+    const 切仓库 = async (id) => {
+      click(byAttr(panel.tree, 'data-dgp-repo', id)[0])
+      await panel.flush()
+    }
+
+    输入框().props.onChange({ target: { value: 'commit project' } })
+    await panel.flush()
+    click(提交按钮())
+    await panel.flush()
+    await 切仓库(ROOT_OTHER.id)
+    输入框().props.onChange({ target: { value: 'commit other' } })
+    await panel.flush()
+    eq(attr(提交按钮(), 'disabled'), false, '另一个仓库提交在途时，当前仓库仍可提交')
+    click(提交按钮())
+    await panel.flush()
+    eq(panel.router.payloads('commit'), [
+      { rootPath: PROJECT, message: 'commit project' },
+      { rootPath: ROOT_OTHER.path, message: 'commit other' }
+    ], '两个仓库都发起了提交')
+
+    提交中.get(ROOT_OTHER.path)()
+    await panel.flush()
+    提交中.get(PROJECT)()
+    await panel.flush()
+    eq(panel.router.payloads('branch/sync'), [{ rootPath: ROOT_OTHER.path }, { rootPath: PROJECT }], '各自只同步自己的仓库')
+    eq(attr(输入框(), 'value'), '', 'B 成功后清空 B 的草稿')
+    await 切仓库(ROOT.id)
+    eq(attr(输入框(), 'value'), '', 'A 成功后清空 A 的草稿')
+  })
+})
+
+test('不同仓库可以同时同步，互不占用忙碌状态', async () => {
+  const 同步中 = new Map()
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT, ROOT_OTHER], PROJECT),
+      status: ({ rootPath }) => sayOk({ ...statusThree(), repoRoot: rootPath, branch: rootPath === PROJECT ? ROOT.branch : ROOT_OTHER.branch, sync: { state: 'ahead', ahead: 1, behind: 0 } }),
+      'branch/sync': ({ rootPath }) => new Promise((resolve) => { 同步中.set(rootPath, resolve) })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const 切仓库 = async (id) => {
+      click(byAttr(panel.tree, 'data-dgp-repo', id)[0])
+      await panel.flush()
+    }
+    click(byAttr(panel.tree, 'data-dgp-sync-run', 'true')[0])
+    await panel.flush()
+    await 切仓库(ROOT_OTHER.id)
+    const 同步按钮 = byAttr(panel.tree, 'data-dgp-sync-run', 'true')[0]
+    eq(attr(同步按钮, 'disabled'), false, '另一个仓库同步在途时，当前仓库仍可同步')
+    click(同步按钮)
+    await panel.flush()
+    eq(panel.router.payloads('branch/sync'), [{ rootPath: PROJECT }, { rootPath: ROOT_OTHER.path }], '两个仓库都发起同步')
+    同步中.get(ROOT_OTHER.path)(sayOk({ branch: ROOT_OTHER.branch }))
+    同步中.get(PROJECT)(sayOk({ branch: ROOT.branch }))
+    await panel.flush()
+    await 切仓库(ROOT.id)
+    const 提示 = panel.one((node) => isHost(node) && attr(node, 'data-update-note') !== undefined)
+    assert(提示 !== null && textOf(提示).includes('已同步'), '切回 A 仍能看到 A 的同步结果')
+  })
+})
+
+test('面板卸载后生成任务继续，结果留在仓库任务状态里', async () => {
+  let 完成生成 = null
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk(statusThree()),
+      'commit/message': () => new Promise((resolve) => { 完成生成 = resolve })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const 任务 = panel.loadModule('./repo-tasks.js')
+    const 进行中 = 任务.generateRepoMessage(ROOT)
+    await panel.flush()
+    panel.unmount()
+    完成生成(sayOk({ message: 'feat: after unmount', model: 'p/m', source: 'staged' }))
+    await 进行中
+    eq(任务.readRepoTask(ROOT).draft, 'feat: after unmount', '组件卸载后结果仍保存在发起仓库')
+  })
+})
+
+test('同一仓库提交在途时不能重复提交或同时生成', async () => {
+  let 完成提交 = null
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk(statusThree()),
+      commit: ({ message }) => new Promise((resolve) => { 完成提交 = () => resolve(sayOk({ head: 'abc1234', subject: message })) }),
+      'branch/sync': () => sayOk({ branch: ROOT.branch })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const 输入框 = byAttr(panel.tree, 'data-dgp-commit', 'input')[0]
+    输入框.props.onChange({ target: { value: 'same repo' } })
+    await panel.flush()
+    const 提交按钮 = byAttr(panel.tree, 'data-dgp-commit', 'submit')[0]
+    click(提交按钮)
+    click(提交按钮)
+    await panel.flush()
+    eq(panel.router.count('commit'), 1, '同一仓库只能有一个提交请求')
+    eq(attr(byAttr(panel.tree, 'data-dgp-commit', 'generate')[0], 'disabled'), true, '提交在途时同仓库不能生成')
+    完成提交()
+    await panel.flush()
+    eq(attr(byAttr(panel.tree, 'data-dgp-commit', 'generate')[0], 'disabled'), false, '提交完成后恢复生成')
+  })
+})
+
+test('分支写操作占用仓库锁时，同仓库提交和同步被禁用', async () => {
+  let 完成拉取 = null
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk({ ...statusThree(), sync: { state: 'ahead', ahead: 1, behind: 0 } }),
+      'branches/list': () => sayOk(branchesOk([
+        { name: 'main', local: true, current: true, remote: 'origin', upstream: 'origin/main', ahead: 0, behind: 0 },
+        { name: 'dev', local: true, current: false, remote: 'origin', upstream: null, ahead: 0, behind: 0 }
+      ])),
+      'branch/pull-from': () => new Promise((resolve) => { 完成拉取 = resolve })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const 输入框 = byAttr(panel.tree, 'data-dgp-commit', 'input')[0]
+    输入框.props.onChange({ target: { value: 'branch lock' } })
+    await panel.flush()
+    click(panel.one((node) => isHost(node) && attr(node, 'data-dgp-branch') !== undefined))
+    await panel.flush()
+    click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from'))
+    await panel.flush()
+    click(panel.one((node) => isHost(node) && attr(node, 'data-menu-key') === 'pull-from-local:dev'))
+    await panel.flush()
+
+    eq(attr(byAttr(panel.tree, 'data-dgp-commit', 'generate')[0], 'disabled'), true, '分支操作期间同仓库不能生成')
+    eq(attr(byAttr(panel.tree, 'data-dgp-commit', 'submit')[0], 'disabled'), true, '分支操作期间同仓库不能提交')
+    eq(attr(byAttr(panel.tree, 'data-dgp-sync-run', 'true')[0], 'disabled'), true, '分支操作期间同仓库不能同步')
+
+    完成拉取(sayOk({
+      branch: 'main', source: 'dev', head: 'bbb2222', previousHead: 'aaa1111',
+      updated: true, upstream: 'origin/main', ahead: 0, behind: 0
+    }))
+    await panel.flush()
+    eq(attr(byAttr(panel.tree, 'data-dgp-commit', 'generate')[0], 'disabled'), false, '分支操作完成后恢复提交框')
+  })
+})
+
+test('仓库操作在途时任务层拒绝改写草稿', async () => {
+  let 完成提交 = null
+  await withPanel({
+    storage: createFakeStorage(),
+    routes: {
+      'project/resolve': () => resolveOk([ROOT], PROJECT),
+      status: () => sayOk(statusThree()),
+      commit: ({ message }) => new Promise((resolve) => { 完成提交 = () => resolve(sayOk({ head: 'abc1234', subject: message })) })
+    }
+  }, async (panel) => {
+    await panel.flush()
+    const 任务 = panel.loadModule('./repo-tasks.js')
+    任务.setRepoDraft(ROOT, 'original')
+    const 进行中 = 任务.commitRepo(ROOT, 'original', { postCommitPush: false })
+    await panel.flush()
+    任务.setRepoDraft(ROOT, 'changed')
+    eq(任务.readRepoTask(ROOT).draft, 'original', '提交在途时草稿写入被拒绝')
+    完成提交()
+    await 进行中
+    eq(任务.readRepoTask(ROOT).draft, '', '提交成功后草稿清空')
   })
 })
 

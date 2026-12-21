@@ -47,6 +47,7 @@ import { readSnapshot, writeSnapshot, snapshotAge } from '../util/resource-cache
 import { readDrafts, writeDraft, dropDraft } from '../util/draft-cache.js'
 import { webUrlOf } from '../util/remote.js'
 import { formatClock } from '../util/time.js'
+import { repoKey, readRepoTask, subscribeRepoChanges, subscribeTaskEvents, setRepoDraft, generateRepoMessage, commitRepo, syncRepo, cleanupRepo, runRepoOperation } from '../repo-tasks.js'
 
 const POLL_INTERVAL_MS = 8000
 /** 工具条与提交框的信息类提示：看一眼就够，别一直占着位置。 */
@@ -57,6 +58,25 @@ const MIN_RIGHT = 280
 const SYNC_HINT_STATES = ['never-pushed', 'ahead', 'behind', 'diverged', 'remote-deleted']
 
 const NO_ROOTS = { projectRoot: null, roots: [], warnings: [] }
+
+function 提交提示(state, t) {
+  const notice = state?.notice
+  if (notice === null || notice === undefined) return null
+  if (notice.tone === 'error') {
+    return { tone: 'error', text: api.describeError(notice.error, t), code: notice.error?.code ?? null }
+  }
+  if (notice.kind === 'commit') {
+    const result = notice.result
+    const subject = typeof result?.subject === 'string' ? result.subject.trim() : ''
+    return {
+      tone: 'info',
+      text: subject === ''
+        ? t('commit.done', { head: result?.head })
+        : t('commit.doneSubject', { head: result?.head, subject })
+    }
+  }
+  return null
+}
 
 function documentVisible() {
   return document.visibilityState !== 'hidden'
@@ -348,18 +368,45 @@ export function Panel(props) {
   const updateNote = toolbarNote
 
   /* --------------------------- 提交 / 设置 --------------------------- */
-  const [commitMessage, setCommitMessage] = useState('')
-  const [commitBusy, setCommitBusy] = useState(false)
-  const [commitGenerating, setCommitGenerating] = useState(false)
-  /** 生成中的已等待毫秒数：每 200ms 刷新一次，让用户看得见它在跑。 */
-  const [generateElapsed, setGenerateElapsed] = useState(0)
-  const [commitNote, setCommitNote] = useTimedNotice(NOTE_TTL_MS)
-  /**
-   * 「推送 / 收尾」这类远端动作的状态：{ busy, error }。
-   * error 直接显示在提示块里，不弹窗；推送与收尾共用这一份（同一时刻只会做一个）。
-   */
-  const [remoteAction, setRemoteAction] = useState({ busy: false, error: null, errorCode: null })
-  const remoteActionRef = useRef(remoteAction)
+  // 提交、生成、同步的状态按仓库保存，不随当前选中项切换或面板卸载丢失。
+  const [任务版本, 设置任务版本] = useState(0)
+  const [时钟, 设置时钟] = useState(() => Date.now())
+  const 当前仓库键 = activeRepo === null ? null : repoKey(activeRepo)
+  const 当前任务 = useMemo(
+    () => (当前仓库键 === null ? null : readRepoTask(当前仓库键)),
+    [当前仓库键, 任务版本]
+  )
+  const commitMessage = 当前任务 === null ? '' : 当前任务.draft
+  const commitBusy = 当前任务?.committing === true
+  const commitGenerating = 当前任务?.generating === true
+  const syncBusy = 当前任务?.syncing === true
+  const branchBusy = 当前任务?.branchBusy === true
+  const generateElapsed = commitGenerating
+    ? Math.max(0, 时钟 - (当前任务?.generateStartedAt ?? 0))
+    : 0
+  const commitNote = 提交提示(当前任务, t)
+  const syncErrorText = 当前任务?.syncError ? api.describeError(当前任务.syncError, t) : null
+  const 已显示同步完成 = useRef(null)
+  useEffect(() => subscribeRepoChanges(() => 设置任务版本((value) => value + 1)), [])
+  useEffect(() => {
+    if (!commitGenerating) return undefined
+    设置时钟(Date.now())
+    const timer = setInterval(() => 设置时钟(Date.now()), 200)
+    return () => clearInterval(timer)
+  }, [commitGenerating])
+  useEffect(() => {
+    const done = 当前任务?.syncDone
+    if (done === null || done === undefined || Date.now() - done.at >= NOTE_TTL_MS) return
+    const id = 当前仓库键 + ':' + done.seq
+    if (已显示同步完成.current === id) return
+    已显示同步完成.current = id
+    setToolbarNote({
+      tone: 'info',
+      text: done.kind === 'cleanup'
+        ? tRef.current('sync.cleaned', { branch: done.value.branch, base: done.value.base })
+        : tRef.current('sync.done', { branch: done.value.branch })
+    })
+  }, [当前仓库键, 当前任务?.syncDone])
   const [showSettings, setShowSettings] = useState(false)
   const [reauthRequest, setReauthRequest] = useState(null)
   const reauthAccountId = reauthRequest?.accountId ?? null
@@ -493,6 +540,17 @@ export function Panel(props) {
     await Promise.all([refreshActiveStatus(), refreshRootStats()])
   }, [refreshActiveStatus, refreshRootStats])
 
+  // 任务结束时只刷新发起任务的那个仓库（若它正被当前面板显示）；
+  // 后台仓库切回来时由根切换 effect 重新读取，不在这里抢当前选中项的请求。
+  useEffect(() => subscribeTaskEvents((event) => {
+    if (event.phase !== 'end' || (event.kind !== 'commit' && event.kind !== 'sync')) return
+    const current = activeRootRef.current
+    if (current === null || current.isGit !== true || repoKey(current) !== event.key) return
+    if (event.kind === 'sync' && event.cleanup === true) resolveProject()
+    refreshRepository()
+    if (event.refreshDiff === true) setDiffNonce((value) => value + 1)
+  }), [refreshRepository, resolveProject])
+
   /** 根集合本身变了（新增 / 隐藏 / 取消隐藏 / 移除）：汇总数字要跟着换一批。 */
   const gitRootPathsKey = useMemo(
     () => project.roots.filter((root) => root.isGit === true).map((root) => root.path).join('\u0000'),
@@ -530,10 +588,7 @@ export function Panel(props) {
     setStatus(cachedStatus ?? null)
     setChangesSelection(reconcileSelection(cachedSelection ?? null, cachedStatus === undefined ? [] : cachedStatus.files))
     setDiff(null)
-    // 换仓库 = 换了一份上下文：提交说明、创建 PR 表单、操作结果都不属于新仓库
-    setRemoteAction({ ...remoteActionRef.current, error: null, errorCode: null })
-    setCommitMessage('')
-    setCommitNote(null)
+    // 换仓库 = 换了一份上下文：提交说明和任务状态按仓库保存，这里只切 PR 表单。
     setPullForm(null)
     if (activeRepo === null) {
       setStatusLoading(false)
@@ -979,99 +1034,32 @@ export function Panel(props) {
     }
   }, [activeRepo, refreshRepository])
 
-  /** 同步与收尾共用忙碌锁；失败也刷新，真实合并冲突必须留在变更列表。 */
+  /** 同步与收尾按仓库串行；不同仓库互不阻塞。 */
   const 执行远端动作 = useCallback(async (root, 收尾 = false) => {
-    if (root === null || root.isGit !== true || remoteActionRef.current.busy === true) return null
-    remoteActionRef.current = { busy: true, error: null, errorCode: null }
-    setRemoteAction(remoteActionRef.current)
-    let 失败 = null
-    try {
-      const value = await (收尾 ? api.cleanupBranch : api.syncBranch)({ rootPath: root.path })
-      if (activeRootRef.current?.path === root.path) setToolbarNote({
-        tone: 'info',
-        text: 收尾 ? tRef.current('sync.cleaned', { branch: value.branch, base: value.base })
-          : tRef.current('sync.done', { branch: value.branch })
-      })
-      if (收尾) await resolveProject()
-      return value
-    } catch (error) {
-      失败 = error
-      return null
-    } finally {
-      await refreshRepository()
-      setDiffNonce((previous) => previous + 1)
-      const 仍在原仓库 = activeRootRef.current?.path === root.path
-      remoteActionRef.current = {
-        busy: false,
-        error: 失败 === null || !仍在原仓库 ? null : api.describeError(失败, tRef.current),
-        errorCode: 仍在原仓库 ? 失败?.code ?? null : null
-      }
-      setRemoteAction(remoteActionRef.current)
-    }
-  }, [resolveProject, refreshRepository])
+    if (root === null || root.isGit !== true) return null
+    return 收尾 ? cleanupRepo(root) : syncRepo(root)
+  }, [])
   const 同步当前分支 = useCallback(() => 执行远端动作(activeRootRef.current), [执行远端动作])
   const cleanupBranchNow = useCallback(() => 执行远端动作(activeRootRef.current, true), [执行远端动作])
 
   const commitStaged = useCallback(async () => {
     if (activeRepo === null) return
-    const message = commitMessage.trim()
-    if (message === '' || commitBusy) return
-    setCommitBusy(true)
-    setCommitNote(null)
-    try {
-      const result = await api.commitChanges({ rootPath: activeRepo.path, message })
-      const 仍在原仓库 = activeRootRef.current?.path === activeRepo.path
-      if (仍在原仓库) setCommitMessage('')
-      const subject = result.subject.trim()
-      if (仍在原仓库) setCommitNote({
-        tone: 'info',
-        text: subject === ''
-          ? tRef.current('commit.done', { head: result.head })
-          : tRef.current('commit.doneSubject', { head: result.head, subject })
-      })
-      setDiffNonce((previous) => previous + 1)
-      // 保留外部偏好 key，但提交后的动作与手动按钮完全相同，首次提交也同步。
-      if (postCommitPush === true) await 执行远端动作(activeRepo)
-      else await refreshRepository()
-    } catch (error) {
-      if (activeRootRef.current?.path === activeRepo.path) setCommitNote({ tone: 'error', text: api.describeError(error, tRef.current) })
-    } finally {
-      setCommitBusy(false)
-    }
-  }, [activeRepo, commitMessage, commitBusy, refreshRepository, postCommitPush, 执行远端动作])
+    const 当前状态 = statusRef.current
+    const 有远端 = 当前状态 !== null && typeof 当前状态.remoteUrl === 'string' && 当前状态.remoteUrl !== ''
+    // 只配置了本地 Git、没有 origin 的仓库不存在远端可同步：只提交，不发起同步。
+    return commitRepo(activeRepo, commitMessage, { postCommitPush, hasRemote: 有远端 })
+  }, [activeRepo, commitMessage, postCommitPush])
 
   /** 改输入就清掉上一次的结果提示：用户已经在写新的说明了。 */
   const changeCommitMessage = useCallback((text) => {
-    setCommitMessage(text)
-    setCommitNote(null)
-  }, [])
-
-  // 生成期间每 200ms 刷新一次已等待时间；结束（成功或失败）立刻归零。
-  useEffect(() => {
-    if (commitGenerating !== true) {
-      setGenerateElapsed(0)
-      return undefined
-    }
-    const started = Date.now()
-    setGenerateElapsed(0)
-    const timer = setInterval(() => setGenerateElapsed(Date.now() - started), 200)
-    return () => clearInterval(timer)
-  }, [commitGenerating])
+    if (当前仓库键 !== null) setRepoDraft(当前仓库键, text)
+  }, [当前仓库键])
 
   /** 生成提交说明：有暂存看暂存，否则看未暂存，由宿主决定。 */
   const generateMessage = useCallback(async () => {
-    if (activeRepo === null || commitGenerating) return
-    setCommitGenerating(true)
-    setCommitNote(null)
-    try {
-      const result = await api.commitMessage({ rootPath: activeRepo.path })
-      setCommitMessage(result.message)
-    } catch (error) {
-      setCommitNote({ tone: 'error', text: api.describeError(error, tRef.current), code: error?.code ?? null })
-    } finally {
-      setCommitGenerating(false)
-    }
-  }, [activeRepo, commitGenerating])
+    if (activeRepo === null) return
+    return generateRepoMessage(activeRepo)
+  }, [activeRepo])
 
   /** 设置里存的是 {provider, model}，下拉框用的是扁平 ref。 */
   const refOfPair = (pair) => (pair === null || pair === undefined ? null : pair.provider + '/' + pair.model)
@@ -1360,7 +1348,7 @@ export function Panel(props) {
   /** 「仅远程」的分支：建本地跟踪分支并切过去。 */
   const trackBranchAt = useCallback(async (root, branch) => {
     try {
-      await api.trackBranch({ rootPath: root.path, remote: branch.remote, name: branch.name })
+      await runRepoOperation(root, () => api.trackBranch({ rootPath: root.path, remote: branch.remote, name: branch.name }))
     } catch (error) {
       throw new Error(api.describeError(error, tRef.current))
     }
@@ -1373,7 +1361,7 @@ export function Panel(props) {
   const pullBranchNow = useCallback(async (root) => {
     let value
     try {
-      value = await api.pullBranch({ rootPath: root.path })
+      value = await runRepoOperation(root, () => api.pullBranch({ rootPath: root.path }))
     } catch (error) {
       throw new Error(api.describeError(error, tRef.current))
     }
@@ -1385,6 +1373,28 @@ export function Panel(props) {
     await refreshAll()
     return value
   }, [resolveProject, refreshAll])
+
+  /** 从另一条分支拉取代码到当前分支；失败后也刷新，让合并冲突立刻出现在变更列表。 */
+  const pullFromBranchNow = useCallback(async (root, request) => {
+    let value
+    try {
+      value = await runRepoOperation(root, () => api.pullFromBranch({ rootPath: root.path, ...request }))
+    } catch (error) {
+      await refreshRepository()
+      setDiffNonce((count) => count + 1)
+      throw new Error(api.describeError(error, tRef.current))
+    }
+    setToolbarNote({
+      tone: 'info',
+      text: tRef.current(value.updated ? 'branch.pulledFrom' : 'branch.pulledFromUpToDate', {
+        branch: value.branch,
+        source: value.source
+      })
+    })
+    await resolveProject()
+    await refreshAll()
+    return value
+  }, [resolveProject, refreshAll, refreshRepository])
 
   const fetchBranches = useCallback(async (root) => {
     let fetched
@@ -1401,7 +1411,7 @@ export function Panel(props) {
 
   const switchBranch = useCallback(async (root, name) => {
     try {
-      await api.switchBranch({ rootPath: root.path, name })
+      await runRepoOperation(root, () => api.switchBranch({ rootPath: root.path, name }))
     } catch (error) {
       throw new Error(api.describeError(error, tRef.current))
     }
@@ -1421,7 +1431,7 @@ export function Panel(props) {
   const createBranch = useCallback(async (root, request) => {
     let value
     try {
-      value = await api.createBranch({ rootPath: root.path, ...request })
+      value = await runRepoOperation(root, () => api.createBranch({ rootPath: root.path, ...request }))
     } catch (error) {
       const wrapped = new Error(api.describeError(error, tRef.current))
       wrapped.code = error.code
@@ -2319,6 +2329,7 @@ export function Panel(props) {
       onSwitchBranch: switchBranch,
       onFetchBranches: fetchBranches,
       onPullBranch: pullBranchNow,
+      onPullFromBranch: pullFromBranchNow,
       onTrackBranch: trackBranchAt,
       onCreateBranch: createBranch,
       stats: rootStats,
@@ -2370,7 +2381,7 @@ export function Panel(props) {
           })
           : null,
         // 日常不同步状态统一一个动作；synced / unknown 不占空间。
-        status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || status.counts.conflicted > 0 || status.inProgress != null || remoteAction.busy || remoteAction.error !== null)
+        status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || status.counts.conflicted > 0 || status.inProgress != null || syncBusy || syncErrorText !== null)
           ? h(PushHint, {
             branch: status.branch,
             sync: status.sync,
@@ -2384,9 +2395,9 @@ export function Panel(props) {
             t,
             onSync: 同步当前分支,
             onCleanup: cleanupBranchNow,
-            busy: remoteAction.busy,
-            error: remoteAction.error,
-            errorCode: remoteAction.errorCode
+            busy: syncBusy,
+            blocked: commitBusy || commitGenerating || branchBusy,
+            error: syncErrorText
           })
           : null,
         // 提交框只在「有可操作的仓库」时存在：没有仓库时它既没有提交对象，
@@ -2401,6 +2412,8 @@ export function Panel(props) {
             operation: status?.inProgress ?? null,
             mergePending: status?.inProgress === 'merge',
             busy: commitBusy,
+            syncBusy,
+            blocked: branchBusy,
             generating: commitGenerating,
             elapsedMs: generateElapsed,
             note: commitNote,

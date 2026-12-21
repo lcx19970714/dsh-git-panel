@@ -39,6 +39,8 @@ export function CommitBox(props) {
     mergePending,
     operation = null,
     busy,
+    syncBusy = false,
+    blocked = false,
     generating,
     elapsedMs,
     note,
@@ -56,7 +58,7 @@ export function CommitBox(props) {
   const hasMessage = message.trim() !== ''
   const hasChanges = changeCount > 0 || mergePending === true
   // 有改动 + 有说明就能提交：没有暂存时，提交会先把全部改动暂存（smart commit）
-  const canCommit = (operation === null || operation === 'merge') && conflictedCount === 0 && hasMessage && hasChanges && busy !== true && generating !== true
+  const canCommit = (operation === null || operation === 'merge') && conflictedCount === 0 && hasMessage && hasChanges && busy !== true && syncBusy !== true && blocked !== true && generating !== true
   // 说明为空时不渲染提交按钮：用户还没东西可提交，不要给一个永远点不动的图标。
   const showCommit = hasMessage
 
@@ -73,9 +75,15 @@ export function CommitBox(props) {
   } else if (generating) {
     statusKind = 'progress'
     statusText = t('commit.generatingElapsed', { seconds: (elapsedMs / 1000).toFixed(1) })
+  } else if (syncBusy && !busy) {
+    statusKind = 'busy'
+    statusText = t('sync.running')
   } else if (busy) {
     statusKind = 'busy'
     statusText = t('commit.submitting')
+  } else if (blocked) {
+    statusKind = 'busy'
+    statusText = t('commit.repoBusy')
   } else if (conflictedCount > 0) {
     statusKind = 'hint'
     statusText = t('commit.unmerged')
@@ -105,7 +113,7 @@ export function CommitBox(props) {
         rows: 2,
         placeholder: t('commit.placeholder'),
         value: message,
-        disabled: busy === true || generating === true,
+        disabled: busy === true || syncBusy === true || blocked === true || generating === true,
         onChange: (event) => {
           onChange(event.target.value)
         },
@@ -123,7 +131,7 @@ export function CommitBox(props) {
           'data-dgp-commit': 'generate',
           'data-mode': hasMessage ? 'regenerate' : 'generate',
           'data-busy': generating ? 'true' : undefined,
-          disabled: generating || busy,
+          disabled: generating || busy || syncBusy || blocked,
           title: t(generating ? 'commit.generating' : hasMessage ? 'commit.regenerate' : 'commit.generate'),
           'aria-label': t(hasMessage ? 'commit.regenerate' : 'commit.generate'),
           onClick: () => {
@@ -141,7 +149,7 @@ export function CommitBox(props) {
             disabled: canCommit !== true,
             title: canCommit
               ? t(mergePending === true ? 'commit.completeMerge' : 'commit.submit')
-              : (conflictedCount > 0 ? t('commit.unmerged') : operation !== null && operation !== 'merge' ? t('conflict.continueExternal') : busy ? t('commit.submitting') : generating ? t('commit.generating') : t('commit.hintNoChanges')),
+              : (conflictedCount > 0 ? t('commit.unmerged') : operation !== null && operation !== 'merge' ? t('conflict.continueExternal') : busy ? t('commit.submitting') : syncBusy ? t('sync.running') : blocked ? t('commit.repoBusy') : generating ? t('commit.generating') : t('commit.hintNoChanges')),
             'aria-label': t(mergePending === true ? 'commit.completeMerge' : 'commit.submit'),
             onClick: () => {
               onCommit()

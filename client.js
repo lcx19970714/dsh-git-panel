@@ -1,6 +1,6 @@
 /* eslint-disable */
 /* 由 build/build-client.mjs 从 src/ 生成，请勿手工编辑。 */
-/* 模块: 52 个 */
+/* 模块: 53 个 */
 window.__ModuleLoader__.load({
   id: "dsh-git-panel",
   factory: (require) => {
@@ -2326,6 +2326,16 @@ window.__ModuleLoader__.load({
         'branch.pull': '拉取当前分支最新代码',
         'branch.pulling': '正在拉取…',
         'branch.pulled': '已拉取到 {head}',
+        'branch.pullFrom': '拉取自…',
+        'branch.pullFromTitle': '拉取自 · 当前分支 {branch}',
+        'branch.pullFromHint': '选择要合并到当前分支的来源；冲突会保留在变更列表里。',
+        'branch.pullFromLocal': '本地分支',
+        'branch.pullFromRemote': '远端分支',
+        'branch.pullFromEmpty': '没有其他分支可拉取',
+        'branch.pullFromBack': '返回',
+        'branch.pullFromRunning': '正在从 {source} 拉取…',
+        'branch.pulledFrom': '已从 {source} 拉取到 {branch}',
+        'branch.pulledFromUpToDate': '{branch} 已包含 {source} 的代码',
         'branch.hintHidden': '该仓库已隐藏（分支 {branch}）：点开可取消隐藏',
         'branch.fetch': '获取远程更新',
         'branch.fetching': '正在获取远程更新…',
@@ -2638,6 +2648,7 @@ window.__ModuleLoader__.load({
         'commit.completeMerge': '提交完成合并',
         'commit.hintMerge': '解决冲突并暂存后，填写说明并提交完成合并',
         'commit.submitting': '正在提交…',
+        'commit.repoBusy': '仓库正在执行其他操作…',
         'commit.generate': '生成提交说明',
         'commit.regenerate': '重新生成提交说明',
         'commit.generating': '正在生成提交说明…',
@@ -2706,7 +2717,7 @@ window.__ModuleLoader__.load({
         'settings.postPushLabel': '提交后自动同步',
         'settings.postPushOn': '开（默认）',
         'settings.postPushOff': '关',
-        'settings.postPushHint': '提交成功后获取 origin 更新、合并同名分支并推送。同步失败不会撤销提交；解决提示中的问题后，再点同步。',
+        'settings.postPushHint': '提交成功后获取 origin 更新、合并同名分支并推送；没有配置 origin 的仓库只提交到本地。同步失败不会撤销提交；解决提示中的问题后，再点同步。',
         'settings.ignoreLabel': '当前工作区 · 仓库扫描忽略路径',
         'settings.ignoreHint': '每行一个目录，可填工作区相对路径（如 worktree-draft）或绝对路径。忽略该目录及其下级目录，仅影响自动发现。清空后保存即可恢复。',
         'settings.ignoreSave': '保存忽略路径',
@@ -2976,6 +2987,16 @@ window.__ModuleLoader__.load({
         'branch.pull': 'Pull latest for current branch',
         'branch.pulling': 'Pulling…',
         'branch.pulled': 'Pulled to {head}',
+        'branch.pullFrom': 'Pull from…',
+        'branch.pullFromTitle': 'Pull from · current branch {branch}',
+        'branch.pullFromHint': 'Choose a source to merge into the current branch; conflicts stay in the Changes list.',
+        'branch.pullFromLocal': 'Local branches',
+        'branch.pullFromRemote': 'Remote branches',
+        'branch.pullFromEmpty': 'No other branch to pull from',
+        'branch.pullFromBack': 'Back',
+        'branch.pullFromRunning': 'Pulling from {source}…',
+        'branch.pulledFrom': 'Pulled {source} into {branch}',
+        'branch.pulledFromUpToDate': '{branch} already contains {source}',
         'branch.hintHidden': 'Hidden repository (branch {branch}): open to unhide',
         'branch.fetch': 'Fetch remote updates',
         'branch.fetching': 'Fetching…',
@@ -3288,6 +3309,7 @@ window.__ModuleLoader__.load({
         'commit.completeMerge': 'Commit to complete merge',
         'commit.hintMerge': 'Resolve and stage conflicts, then enter a message and commit to complete the merge',
         'commit.submitting': 'Committing…',
+        'commit.repoBusy': 'Another repository operation is running…',
         'commit.generate': 'Generate commit message',
         'commit.regenerate': 'Regenerate commit message',
         'commit.generating': 'Generating commit message…',
@@ -3362,7 +3384,7 @@ window.__ModuleLoader__.load({
         'settings.ignoreSaving': 'Saving…',
         'settings.ignoreSaved': 'Exclusions saved and repository list updated.',
         'settings.ignoreUnavailable': 'Exclusions can be edited once the workspace has been resolved.',
-        'settings.postPushHint': 'Fetches origin, merges the same-name branch and pushes after a successful commit. A failed sync does not undo the commit; resolve the reported problem, then click Sync again.',
+        'settings.postPushHint': 'Fetches origin, merges the same-name branch and pushes after a successful commit; repositories without an origin are committed locally only. A failed sync does not undo the commit; resolve the reported problem, then click Sync again.',
         'settings.viewLabel': 'Changes list layout',
         'settings.viewList': 'List: one file per row, name first then its folder',
         'settings.viewTree': 'Tree: files grouped by folder',
@@ -3893,6 +3915,7 @@ window.__ModuleLoader__.load({
       const { readDrafts, writeDraft, dropDraft } = __m("./util/draft-cache.js");
       const { webUrlOf } = __m("./util/remote.js");
       const { formatClock } = __m("./util/time.js");
+      const { repoKey, readRepoTask, subscribeRepoChanges, subscribeTaskEvents, setRepoDraft, generateRepoMessage, commitRepo, syncRepo, cleanupRepo, runRepoOperation } = __m("./repo-tasks.js");
 
       const POLL_INTERVAL_MS = 8000
       /** 工具条与提交框的信息类提示：看一眼就够，别一直占着位置。 */
@@ -3903,6 +3926,25 @@ window.__ModuleLoader__.load({
       const SYNC_HINT_STATES = ['never-pushed', 'ahead', 'behind', 'diverged', 'remote-deleted']
 
       const NO_ROOTS = { projectRoot: null, roots: [], warnings: [] }
+
+      function 提交提示(state, t) {
+        const notice = state?.notice
+        if (notice === null || notice === undefined) return null
+        if (notice.tone === 'error') {
+          return { tone: 'error', text: api.describeError(notice.error, t), code: notice.error?.code ?? null }
+        }
+        if (notice.kind === 'commit') {
+          const result = notice.result
+          const subject = typeof result?.subject === 'string' ? result.subject.trim() : ''
+          return {
+            tone: 'info',
+            text: subject === ''
+              ? t('commit.done', { head: result?.head })
+              : t('commit.doneSubject', { head: result?.head, subject })
+          }
+        }
+        return null
+      }
 
       function documentVisible() {
         return document.visibilityState !== 'hidden'
@@ -4194,18 +4236,45 @@ window.__ModuleLoader__.load({
         const updateNote = toolbarNote
 
         /* --------------------------- 提交 / 设置 --------------------------- */
-        const [commitMessage, setCommitMessage] = useState('')
-        const [commitBusy, setCommitBusy] = useState(false)
-        const [commitGenerating, setCommitGenerating] = useState(false)
-        /** 生成中的已等待毫秒数：每 200ms 刷新一次，让用户看得见它在跑。 */
-        const [generateElapsed, setGenerateElapsed] = useState(0)
-        const [commitNote, setCommitNote] = useTimedNotice(NOTE_TTL_MS)
-        /**
-         * 「推送 / 收尾」这类远端动作的状态：{ busy, error }。
-         * error 直接显示在提示块里，不弹窗；推送与收尾共用这一份（同一时刻只会做一个）。
-         */
-        const [remoteAction, setRemoteAction] = useState({ busy: false, error: null, errorCode: null })
-        const remoteActionRef = useRef(remoteAction)
+        // 提交、生成、同步的状态按仓库保存，不随当前选中项切换或面板卸载丢失。
+        const [任务版本, 设置任务版本] = useState(0)
+        const [时钟, 设置时钟] = useState(() => Date.now())
+        const 当前仓库键 = activeRepo === null ? null : repoKey(activeRepo)
+        const 当前任务 = useMemo(
+          () => (当前仓库键 === null ? null : readRepoTask(当前仓库键)),
+          [当前仓库键, 任务版本]
+        )
+        const commitMessage = 当前任务 === null ? '' : 当前任务.draft
+        const commitBusy = 当前任务?.committing === true
+        const commitGenerating = 当前任务?.generating === true
+        const syncBusy = 当前任务?.syncing === true
+        const branchBusy = 当前任务?.branchBusy === true
+        const generateElapsed = commitGenerating
+          ? Math.max(0, 时钟 - (当前任务?.generateStartedAt ?? 0))
+          : 0
+        const commitNote = 提交提示(当前任务, t)
+        const syncErrorText = 当前任务?.syncError ? api.describeError(当前任务.syncError, t) : null
+        const 已显示同步完成 = useRef(null)
+        useEffect(() => subscribeRepoChanges(() => 设置任务版本((value) => value + 1)), [])
+        useEffect(() => {
+          if (!commitGenerating) return undefined
+          设置时钟(Date.now())
+          const timer = setInterval(() => 设置时钟(Date.now()), 200)
+          return () => clearInterval(timer)
+        }, [commitGenerating])
+        useEffect(() => {
+          const done = 当前任务?.syncDone
+          if (done === null || done === undefined || Date.now() - done.at >= NOTE_TTL_MS) return
+          const id = 当前仓库键 + ':' + done.seq
+          if (已显示同步完成.current === id) return
+          已显示同步完成.current = id
+          setToolbarNote({
+            tone: 'info',
+            text: done.kind === 'cleanup'
+              ? tRef.current('sync.cleaned', { branch: done.value.branch, base: done.value.base })
+              : tRef.current('sync.done', { branch: done.value.branch })
+          })
+        }, [当前仓库键, 当前任务?.syncDone])
         const [showSettings, setShowSettings] = useState(false)
         const [reauthRequest, setReauthRequest] = useState(null)
         const reauthAccountId = reauthRequest?.accountId ?? null
@@ -4339,6 +4408,17 @@ window.__ModuleLoader__.load({
           await Promise.all([refreshActiveStatus(), refreshRootStats()])
         }, [refreshActiveStatus, refreshRootStats])
 
+        // 任务结束时只刷新发起任务的那个仓库（若它正被当前面板显示）；
+        // 后台仓库切回来时由根切换 effect 重新读取，不在这里抢当前选中项的请求。
+        useEffect(() => subscribeTaskEvents((event) => {
+          if (event.phase !== 'end' || (event.kind !== 'commit' && event.kind !== 'sync')) return
+          const current = activeRootRef.current
+          if (current === null || current.isGit !== true || repoKey(current) !== event.key) return
+          if (event.kind === 'sync' && event.cleanup === true) resolveProject()
+          refreshRepository()
+          if (event.refreshDiff === true) setDiffNonce((value) => value + 1)
+        }), [refreshRepository, resolveProject])
+
         /** 根集合本身变了（新增 / 隐藏 / 取消隐藏 / 移除）：汇总数字要跟着换一批。 */
         const gitRootPathsKey = useMemo(
           () => project.roots.filter((root) => root.isGit === true).map((root) => root.path).join('\u0000'),
@@ -4376,10 +4456,7 @@ window.__ModuleLoader__.load({
           setStatus(cachedStatus ?? null)
           setChangesSelection(reconcileSelection(cachedSelection ?? null, cachedStatus === undefined ? [] : cachedStatus.files))
           setDiff(null)
-          // 换仓库 = 换了一份上下文：提交说明、创建 PR 表单、操作结果都不属于新仓库
-          setRemoteAction({ ...remoteActionRef.current, error: null, errorCode: null })
-          setCommitMessage('')
-          setCommitNote(null)
+          // 换仓库 = 换了一份上下文：提交说明和任务状态按仓库保存，这里只切 PR 表单。
           setPullForm(null)
           if (activeRepo === null) {
             setStatusLoading(false)
@@ -4825,99 +4902,32 @@ window.__ModuleLoader__.load({
           }
         }, [activeRepo, refreshRepository])
 
-        /** 同步与收尾共用忙碌锁；失败也刷新，真实合并冲突必须留在变更列表。 */
+        /** 同步与收尾按仓库串行；不同仓库互不阻塞。 */
         const 执行远端动作 = useCallback(async (root, 收尾 = false) => {
-          if (root === null || root.isGit !== true || remoteActionRef.current.busy === true) return null
-          remoteActionRef.current = { busy: true, error: null, errorCode: null }
-          setRemoteAction(remoteActionRef.current)
-          let 失败 = null
-          try {
-            const value = await (收尾 ? api.cleanupBranch : api.syncBranch)({ rootPath: root.path })
-            if (activeRootRef.current?.path === root.path) setToolbarNote({
-              tone: 'info',
-              text: 收尾 ? tRef.current('sync.cleaned', { branch: value.branch, base: value.base })
-                : tRef.current('sync.done', { branch: value.branch })
-            })
-            if (收尾) await resolveProject()
-            return value
-          } catch (error) {
-            失败 = error
-            return null
-          } finally {
-            await refreshRepository()
-            setDiffNonce((previous) => previous + 1)
-            const 仍在原仓库 = activeRootRef.current?.path === root.path
-            remoteActionRef.current = {
-              busy: false,
-              error: 失败 === null || !仍在原仓库 ? null : api.describeError(失败, tRef.current),
-              errorCode: 仍在原仓库 ? 失败?.code ?? null : null
-            }
-            setRemoteAction(remoteActionRef.current)
-          }
-        }, [resolveProject, refreshRepository])
+          if (root === null || root.isGit !== true) return null
+          return 收尾 ? cleanupRepo(root) : syncRepo(root)
+        }, [])
         const 同步当前分支 = useCallback(() => 执行远端动作(activeRootRef.current), [执行远端动作])
         const cleanupBranchNow = useCallback(() => 执行远端动作(activeRootRef.current, true), [执行远端动作])
 
         const commitStaged = useCallback(async () => {
           if (activeRepo === null) return
-          const message = commitMessage.trim()
-          if (message === '' || commitBusy) return
-          setCommitBusy(true)
-          setCommitNote(null)
-          try {
-            const result = await api.commitChanges({ rootPath: activeRepo.path, message })
-            const 仍在原仓库 = activeRootRef.current?.path === activeRepo.path
-            if (仍在原仓库) setCommitMessage('')
-            const subject = result.subject.trim()
-            if (仍在原仓库) setCommitNote({
-              tone: 'info',
-              text: subject === ''
-                ? tRef.current('commit.done', { head: result.head })
-                : tRef.current('commit.doneSubject', { head: result.head, subject })
-            })
-            setDiffNonce((previous) => previous + 1)
-            // 保留外部偏好 key，但提交后的动作与手动按钮完全相同，首次提交也同步。
-            if (postCommitPush === true) await 执行远端动作(activeRepo)
-            else await refreshRepository()
-          } catch (error) {
-            if (activeRootRef.current?.path === activeRepo.path) setCommitNote({ tone: 'error', text: api.describeError(error, tRef.current) })
-          } finally {
-            setCommitBusy(false)
-          }
-        }, [activeRepo, commitMessage, commitBusy, refreshRepository, postCommitPush, 执行远端动作])
+          const 当前状态 = statusRef.current
+          const 有远端 = 当前状态 !== null && typeof 当前状态.remoteUrl === 'string' && 当前状态.remoteUrl !== ''
+          // 只配置了本地 Git、没有 origin 的仓库不存在远端可同步：只提交，不发起同步。
+          return commitRepo(activeRepo, commitMessage, { postCommitPush, hasRemote: 有远端 })
+        }, [activeRepo, commitMessage, postCommitPush])
 
         /** 改输入就清掉上一次的结果提示：用户已经在写新的说明了。 */
         const changeCommitMessage = useCallback((text) => {
-          setCommitMessage(text)
-          setCommitNote(null)
-        }, [])
-
-        // 生成期间每 200ms 刷新一次已等待时间；结束（成功或失败）立刻归零。
-        useEffect(() => {
-          if (commitGenerating !== true) {
-            setGenerateElapsed(0)
-            return undefined
-          }
-          const started = Date.now()
-          setGenerateElapsed(0)
-          const timer = setInterval(() => setGenerateElapsed(Date.now() - started), 200)
-          return () => clearInterval(timer)
-        }, [commitGenerating])
+          if (当前仓库键 !== null) setRepoDraft(当前仓库键, text)
+        }, [当前仓库键])
 
         /** 生成提交说明：有暂存看暂存，否则看未暂存，由宿主决定。 */
         const generateMessage = useCallback(async () => {
-          if (activeRepo === null || commitGenerating) return
-          setCommitGenerating(true)
-          setCommitNote(null)
-          try {
-            const result = await api.commitMessage({ rootPath: activeRepo.path })
-            setCommitMessage(result.message)
-          } catch (error) {
-            setCommitNote({ tone: 'error', text: api.describeError(error, tRef.current), code: error?.code ?? null })
-          } finally {
-            setCommitGenerating(false)
-          }
-        }, [activeRepo, commitGenerating])
+          if (activeRepo === null) return
+          return generateRepoMessage(activeRepo)
+        }, [activeRepo])
 
         /** 设置里存的是 {provider, model}，下拉框用的是扁平 ref。 */
         const refOfPair = (pair) => (pair === null || pair === undefined ? null : pair.provider + '/' + pair.model)
@@ -5206,7 +5216,7 @@ window.__ModuleLoader__.load({
         /** 「仅远程」的分支：建本地跟踪分支并切过去。 */
         const trackBranchAt = useCallback(async (root, branch) => {
           try {
-            await api.trackBranch({ rootPath: root.path, remote: branch.remote, name: branch.name })
+            await runRepoOperation(root, () => api.trackBranch({ rootPath: root.path, remote: branch.remote, name: branch.name }))
           } catch (error) {
             throw new Error(api.describeError(error, tRef.current))
           }
@@ -5219,7 +5229,7 @@ window.__ModuleLoader__.load({
         const pullBranchNow = useCallback(async (root) => {
           let value
           try {
-            value = await api.pullBranch({ rootPath: root.path })
+            value = await runRepoOperation(root, () => api.pullBranch({ rootPath: root.path }))
           } catch (error) {
             throw new Error(api.describeError(error, tRef.current))
           }
@@ -5231,6 +5241,28 @@ window.__ModuleLoader__.load({
           await refreshAll()
           return value
         }, [resolveProject, refreshAll])
+
+        /** 从另一条分支拉取代码到当前分支；失败后也刷新，让合并冲突立刻出现在变更列表。 */
+        const pullFromBranchNow = useCallback(async (root, request) => {
+          let value
+          try {
+            value = await runRepoOperation(root, () => api.pullFromBranch({ rootPath: root.path, ...request }))
+          } catch (error) {
+            await refreshRepository()
+            setDiffNonce((count) => count + 1)
+            throw new Error(api.describeError(error, tRef.current))
+          }
+          setToolbarNote({
+            tone: 'info',
+            text: tRef.current(value.updated ? 'branch.pulledFrom' : 'branch.pulledFromUpToDate', {
+              branch: value.branch,
+              source: value.source
+            })
+          })
+          await resolveProject()
+          await refreshAll()
+          return value
+        }, [resolveProject, refreshAll, refreshRepository])
 
         const fetchBranches = useCallback(async (root) => {
           let fetched
@@ -5247,7 +5279,7 @@ window.__ModuleLoader__.load({
 
         const switchBranch = useCallback(async (root, name) => {
           try {
-            await api.switchBranch({ rootPath: root.path, name })
+            await runRepoOperation(root, () => api.switchBranch({ rootPath: root.path, name }))
           } catch (error) {
             throw new Error(api.describeError(error, tRef.current))
           }
@@ -5267,7 +5299,7 @@ window.__ModuleLoader__.load({
         const createBranch = useCallback(async (root, request) => {
           let value
           try {
-            value = await api.createBranch({ rootPath: root.path, ...request })
+            value = await runRepoOperation(root, () => api.createBranch({ rootPath: root.path, ...request }))
           } catch (error) {
             const wrapped = new Error(api.describeError(error, tRef.current))
             wrapped.code = error.code
@@ -6165,6 +6197,7 @@ window.__ModuleLoader__.load({
             onSwitchBranch: switchBranch,
             onFetchBranches: fetchBranches,
             onPullBranch: pullBranchNow,
+            onPullFromBranch: pullFromBranchNow,
             onTrackBranch: trackBranchAt,
             onCreateBranch: createBranch,
             stats: rootStats,
@@ -6216,7 +6249,7 @@ window.__ModuleLoader__.load({
                 })
                 : null,
               // 日常不同步状态统一一个动作；synced / unknown 不占空间。
-              status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || status.counts.conflicted > 0 || status.inProgress != null || remoteAction.busy || remoteAction.error !== null)
+              status !== null && (SYNC_HINT_STATES.includes(status.sync.state) || status.counts.conflicted > 0 || status.inProgress != null || syncBusy || syncErrorText !== null)
                 ? h(PushHint, {
                   branch: status.branch,
                   sync: status.sync,
@@ -6230,9 +6263,9 @@ window.__ModuleLoader__.load({
                   t,
                   onSync: 同步当前分支,
                   onCleanup: cleanupBranchNow,
-                  busy: remoteAction.busy,
-                  error: remoteAction.error,
-                  errorCode: remoteAction.errorCode
+                  busy: syncBusy,
+                  blocked: commitBusy || commitGenerating || branchBusy,
+                  error: syncErrorText
                 })
                 : null,
               // 提交框只在「有可操作的仓库」时存在：没有仓库时它既没有提交对象，
@@ -6247,6 +6280,8 @@ window.__ModuleLoader__.load({
                   operation: status?.inProgress ?? null,
                   mergePending: status?.inProgress === 'merge',
                   busy: commitBusy,
+                  syncBusy,
+                  blocked: branchBusy,
                   generating: commitGenerating,
                   elapsedMs: generateElapsed,
                   note: commitNote,
@@ -7696,6 +7731,11 @@ window.__ModuleLoader__.load({
         return call('branch/pull', payload, withTimeout(options, 300_000))
       }
 
+      /** 把另一条分支的代码拉进当前分支（远端来源先 fetch，冲突保留现场）。 */
+      function pullFromBranch(payload, options) {
+        return call('branch/pull-from', payload, withTimeout(options, 300_000))
+      }
+
       /** 当前安装的插件版本（本地读，不联网）。 */
       function pluginInfo(payload, options) {
         return call('plugin/info', payload, options)
@@ -7767,7 +7807,7 @@ window.__ModuleLoader__.load({
         return t('error.generic', { message })
       }
 
-      Object.assign(exports, { call, pythonEnvironments, startPython, pollPython, inputPython, stopPython, resolveProject, readStatus, readDiff, readConflict, resolveConflict, readPreview, readFile, revealFile, fetchRemote, writeFile, stageFile, probeIgnoreFile, ignoreFile, discardFile, stageGroup, listAccounts, addAccount, updateAccount, readAccountToken, removeAccount, listRemoteRepos, remoteDetail, remoteMergedPulls, remotePullCounts, remotePull, remotePullReview, remotePullTest, remotePullFile, remotePullAiReview, remotePullPrepareReview, remotePullSessionReview, remotePullCloneForReview, remotePullState, remotePullComment, remotePullPass, remotePullMerge, cloneRemoteRepo, hideRoot, unhideRoot, setRootIgnores, rootStats, listBranches, remoteBranches, deleteLocalBranch, deleteRemoteBranch, trackBranch, switchBranch, createBranch, syncBranch, pushBranch, cleanupBranch, commitChanges, commitMessage, prPrepare, pullBranch, pluginInfo, pluginUpdate, prLinked, prGenerate, prCreate, listModels, readSettings, writeSettings, listDirectory, addRoot, removeRoot, describeError });
+      Object.assign(exports, { call, pythonEnvironments, startPython, pollPython, inputPython, stopPython, resolveProject, readStatus, readDiff, readConflict, resolveConflict, readPreview, readFile, revealFile, fetchRemote, writeFile, stageFile, probeIgnoreFile, ignoreFile, discardFile, stageGroup, listAccounts, addAccount, updateAccount, readAccountToken, removeAccount, listRemoteRepos, remoteDetail, remoteMergedPulls, remotePullCounts, remotePull, remotePullReview, remotePullTest, remotePullFile, remotePullAiReview, remotePullPrepareReview, remotePullSessionReview, remotePullCloneForReview, remotePullState, remotePullComment, remotePullPass, remotePullMerge, cloneRemoteRepo, hideRoot, unhideRoot, setRootIgnores, rootStats, listBranches, remoteBranches, deleteLocalBranch, deleteRemoteBranch, trackBranch, switchBranch, createBranch, syncBranch, pushBranch, cleanupBranch, commitChanges, commitMessage, prPrepare, pullBranch, pullFromBranch, pluginInfo, pluginUpdate, prLinked, prGenerate, prCreate, listModels, readSettings, writeSettings, listDirectory, addRoot, removeRoot, describeError });
 
     });
     __define("./components/RepoList.js", (exports, module) => {
@@ -7779,7 +7819,7 @@ window.__ModuleLoader__.load({
        * 分支菜单的取数、切换与创建都通过 props 交给 Panel：这里只负责交互与错误呈现，
        * 切换失败（例如本地改动会被覆盖）原样显示 git 的话，让用户自己决定怎么处理。
        */
-      const { h, useRef, useState } = __m("./platform.js");
+      const { h, Fragment, useRef, useState } = __m("./platform.js");
       const { usePref } = __m("./store.js");
       const { Icon } = __m("./ui/Icon.js");
       const { MenuItem, MenuLabel, PopupMenu } = __m("./ui/Menu.js");
@@ -7805,6 +7845,8 @@ window.__ModuleLoader__.load({
           creating: false,
           fetching: false,
           pulling: false,
+          pullFromOpen: false,
+          pullingFrom: null,
           name: '',
           base: 'HEAD',       // 创建基准；'HEAD' = 从当前 HEAD 建（零风险路径）
           checkout: true,     // 建完是否立刻切过去
@@ -7861,7 +7903,7 @@ window.__ModuleLoader__.load({
       const BRANCH_FILTER_THRESHOLD = 8
 
       function RepoList(props) {
-        const { roots, activeRootId, open, stats, onToggleOpen, onSelect, onOpenFiles, onAdd, onHide, onUnhide, onRemove, onLoadBranches, onSwitchBranch, onTrackBranch, onPullBranch, onFetchBranches, onCreateBranch, t } = props
+        const { roots, activeRootId, open, stats, onToggleOpen, onSelect, onOpenFiles, onAdd, onHide, onUnhide, onRemove, onLoadBranches, onSwitchBranch, onTrackBranch, onPullBranch, onPullFromBranch, onFetchBranches, onCreateBranch, t } = props
         const [formOpen, setFormOpen] = useState(false)
         const [showHidden, setShowHidden] = usePref('repositoriesShowHidden')
         const [contextMenu, setContextMenu] = useState(null)
@@ -7985,6 +8027,17 @@ window.__ModuleLoader__.load({
           })
         }
 
+        const openPullFrom = () => {
+          patchMenu({ pullFromOpen: true, pullingFrom: null, error: null })
+        }
+
+        const runPullFrom = (menu, item) => {
+          patchMenu({ pullingFrom: item.key, error: null })
+          onPullFromBranch(menu.root, item.request).then(() => closeMenuFor(menu), (error) => {
+            patchMenuFor(menu, { pullingFrom: null, error: error.message })
+          })
+        }
+
         /** 拉取远程更新（git fetch）后重读分支列表：别人新推的分支这时才会出现。 */
         const fetchRemote = (menu) => {
           patchMenu({ fetching: true, error: null, blocked: null })
@@ -8048,7 +8101,7 @@ window.__ModuleLoader__.load({
           { label: t('branch.remoteTag'), active: branch.remote !== null }
         ]
 
-        const menuBusy = branchMenu !== null && (branchMenu.switching !== null || branchMenu.creating || branchMenu.fetching || branchMenu.pulling)
+        const menuBusy = branchMenu !== null && (branchMenu.switching !== null || branchMenu.creating || branchMenu.fetching || branchMenu.pulling || branchMenu.pullingFrom !== null)
         const createName = branchMenu === null ? '' : stripWrappingQuotes(branchMenu.name)
         /**
          * 创建区的现状提示。三件事各自独立，所以分开渲染而不是拼一坨：
@@ -8082,9 +8135,80 @@ window.__ModuleLoader__.load({
         const listedBranches = branchFilter === ''
           ? menuBranches
           : menuBranches.filter((branch) => branch.name.toLowerCase().includes(branchFilter))
+        const pullFromLocal = branchMenu === null
+          ? []
+          : branchMenu.list.filter((branch) => branch.local === true && branch.name !== branchMenu.current)
+        const pullFromRemote = branchMenu === null
+          ? []
+          : branchMenu.list.filter((branch) => branch.remote !== null && branch.name !== branchMenu.current)
+        const pullFromNodes = []
+        if (branchMenu !== null && branchMenu.pullFromOpen) {
+          pullFromNodes.push(h(MenuLabel, { key: 'pull-from-title' }, t('branch.pullFromTitle', {
+            branch: branchMenu.current ?? t('root.noBranch')
+          })))
+          pullFromNodes.push(h(MenuLabel, { key: 'pull-from-hint' }, t('branch.pullFromHint')))
+          if (pullFromLocal.length > 0) {
+            pullFromNodes.push(h(MenuLabel, { key: 'pull-from-local' }, t('branch.pullFromLocal')))
+            for (const branch of pullFromLocal) {
+              const key = 'local:' + branch.name
+              pullFromNodes.push(h(MenuItem, {
+                key,
+                icon: 'git-branch',
+                label: branch.name,
+                badges: [{ label: t('branch.localTag'), active: true }],
+                disabled: menuBusy,
+                dataKey: 'pull-from-local:' + branch.name,
+                onClick: () => runPullFrom(branchMenu, { key, request: { source: branch.name, remote: null } })
+              }))
+            }
+          }
+          if (pullFromRemote.length > 0) {
+            pullFromNodes.push(h(MenuLabel, { key: 'pull-from-remote' }, t('branch.pullFromRemote')))
+            for (const branch of pullFromRemote) {
+              const key = 'remote:' + branch.remote + '/' + branch.name
+              pullFromNodes.push(h(MenuItem, {
+                key,
+                icon: 'git-branch',
+                label: branch.remote + '/' + branch.name,
+                badges: [{ label: t('branch.remoteTag'), active: true }],
+                disabled: menuBusy,
+                dataKey: 'pull-from-remote:' + branch.remote + '/' + branch.name,
+                onClick: () => runPullFrom(branchMenu, {
+                  key,
+                  request: { source: branch.name, remote: branch.remote }
+                })
+              }))
+            }
+          }
+          if (pullFromLocal.length === 0 && pullFromRemote.length === 0) {
+            pullFromNodes.push(h(MenuLabel, { key: 'pull-from-empty' }, t('branch.pullFromEmpty')))
+          }
+          pullFromNodes.push(h('div', { key: 'pull-from-sep', className: 'dgp-menu-sep', role: 'separator' }))
+          pullFromNodes.push(h(MenuItem, {
+            key: 'pull-from-back',
+            icon: 'chevron-left',
+            label: t('branch.pullFromBack'),
+            disabled: menuBusy,
+            dataKey: 'pull-from-back',
+            onClick: () => patchMenu({ pullFromOpen: false, pullingFrom: null, error: null })
+          }))
+          if (branchMenu.pullingFrom !== null) {
+            const item = pullFromLocal.find((branch) => 'local:' + branch.name === branchMenu.pullingFrom)
+              ?? pullFromRemote.find((branch) => 'remote:' + branch.remote + '/' + branch.name === branchMenu.pullingFrom)
+            pullFromNodes.push(h(MenuLabel, { key: 'pull-from-running' }, t('branch.pullFromRunning', {
+              source: item === undefined ? branchMenu.pullingFrom : (item.local === true ? item.name : item.remote + '/' + item.name)
+            })))
+          }
+          if (branchMenu.error !== null) {
+            pullFromNodes.push(h(MenuLabel, { key: 'pull-from-error' }, t('branch.failed', { message: branchMenu.error })))
+          }
+        }
         const branchMenuNode = branchMenu === null
           ? null
-          : h(PopupMenu, { open: true, anchorRect: branchMenu.rect, onClose: closeBranches, minWidth: 240 },
+          : branchMenu.pullFromOpen
+            ? h(PopupMenu, { open: true, anchorRect: branchMenu.rect, onClose: closeBranches, minWidth: 240 },
+              h(Fragment, null, ...pullFromNodes))
+            : h(PopupMenu, { open: true, anchorRect: branchMenu.rect, onClose: closeBranches, minWidth: 240 },
             h(MenuLabel, null, t('branch.title', { name: branchMenu.root.name })),
             h(MenuItem, {
               icon: 'refresh',
@@ -8092,6 +8216,13 @@ window.__ModuleLoader__.load({
               disabled: menuBusy,
               dataKey: 'pull-branch',
               onClick: () => pullCurrent(branchMenu)
+            }),
+            h(MenuItem, {
+              icon: 'git-merge',
+              label: t('branch.pullFrom'),
+              disabled: menuBusy,
+              dataKey: 'pull-from',
+              onClick: openPullFrom
             }),
             h(MenuItem, {
               icon: 'sync',
@@ -12168,6 +12299,8 @@ window.__ModuleLoader__.load({
           mergePending,
           operation = null,
           busy,
+          syncBusy = false,
+          blocked = false,
           generating,
           elapsedMs,
           note,
@@ -12185,7 +12318,7 @@ window.__ModuleLoader__.load({
         const hasMessage = message.trim() !== ''
         const hasChanges = changeCount > 0 || mergePending === true
         // 有改动 + 有说明就能提交：没有暂存时，提交会先把全部改动暂存（smart commit）
-        const canCommit = (operation === null || operation === 'merge') && conflictedCount === 0 && hasMessage && hasChanges && busy !== true && generating !== true
+        const canCommit = (operation === null || operation === 'merge') && conflictedCount === 0 && hasMessage && hasChanges && busy !== true && syncBusy !== true && blocked !== true && generating !== true
         // 说明为空时不渲染提交按钮：用户还没东西可提交，不要给一个永远点不动的图标。
         const showCommit = hasMessage
 
@@ -12202,9 +12335,15 @@ window.__ModuleLoader__.load({
         } else if (generating) {
           statusKind = 'progress'
           statusText = t('commit.generatingElapsed', { seconds: (elapsedMs / 1000).toFixed(1) })
+        } else if (syncBusy && !busy) {
+          statusKind = 'busy'
+          statusText = t('sync.running')
         } else if (busy) {
           statusKind = 'busy'
           statusText = t('commit.submitting')
+        } else if (blocked) {
+          statusKind = 'busy'
+          statusText = t('commit.repoBusy')
         } else if (conflictedCount > 0) {
           statusKind = 'hint'
           statusText = t('commit.unmerged')
@@ -12234,7 +12373,7 @@ window.__ModuleLoader__.load({
               rows: 2,
               placeholder: t('commit.placeholder'),
               value: message,
-              disabled: busy === true || generating === true,
+              disabled: busy === true || syncBusy === true || blocked === true || generating === true,
               onChange: (event) => {
                 onChange(event.target.value)
               },
@@ -12252,7 +12391,7 @@ window.__ModuleLoader__.load({
                 'data-dgp-commit': 'generate',
                 'data-mode': hasMessage ? 'regenerate' : 'generate',
                 'data-busy': generating ? 'true' : undefined,
-                disabled: generating || busy,
+                disabled: generating || busy || syncBusy || blocked,
                 title: t(generating ? 'commit.generating' : hasMessage ? 'commit.regenerate' : 'commit.generate'),
                 'aria-label': t(hasMessage ? 'commit.regenerate' : 'commit.generate'),
                 onClick: () => {
@@ -12270,7 +12409,7 @@ window.__ModuleLoader__.load({
                   disabled: canCommit !== true,
                   title: canCommit
                     ? t(mergePending === true ? 'commit.completeMerge' : 'commit.submit')
-                    : (conflictedCount > 0 ? t('commit.unmerged') : operation !== null && operation !== 'merge' ? t('conflict.continueExternal') : busy ? t('commit.submitting') : generating ? t('commit.generating') : t('commit.hintNoChanges')),
+                    : (conflictedCount > 0 ? t('commit.unmerged') : operation !== null && operation !== 'merge' ? t('conflict.continueExternal') : busy ? t('commit.submitting') : syncBusy ? t('sync.running') : blocked ? t('commit.repoBusy') : generating ? t('commit.generating') : t('commit.hintNoChanges')),
                   'aria-label': t(mergePending === true ? 'commit.completeMerge' : 'commit.submit'),
                   onClick: () => {
                     onCommit()
@@ -12519,7 +12658,7 @@ window.__ModuleLoader__.load({
       const { h } = __m("./platform.js");
 
       function PushHint(props) {
-        const { branch, sync, t, onSync, onCleanup, busy, error, conflicted = 0, inProgress = null, onResolve } = props
+        const { branch, sync, t, onSync, onCleanup, busy, blocked = false, error, conflicted = 0, inProgress = null, onResolve } = props
         const 冲突中 = conflicted > 0
         const 操作中 = inProgress !== null
         const deleted = sync.state === 'remote-deleted'
@@ -12540,7 +12679,7 @@ window.__ModuleLoader__.load({
               'data-size': 'sm',
               'data-variant': 'primary',
               ...(冲突中 ? { 'data-dgp-resolve-run': 'true' } : deleted ? { 'data-dgp-cleanup-run': 'true' } : { 'data-dgp-sync-run': 'true' }),
-              disabled: busy === true,
+              disabled: busy === true || blocked === true,
               onClick: () => { if (!busy) (冲突中 ? onResolve : deleted ? onCleanup : onSync)() }
             }, t(冲突中 ? 'conflict.inspect' : deleted ? (busy ? 'sync.cleaning' : 'sync.cleanupRun') : (busy ? 'sync.running' : 'sync.run')))) : null,
           !冲突中 && !操作中 && deleted ? h('p', { className: 'dgp-push-hint-after' }, t('sync.deletedAfter')) : null,
@@ -15449,6 +15588,248 @@ window.__ModuleLoader__.load({
       }
 
       Object.assign(exports, { webUrlOf });
+
+    });
+    __define("./repo-tasks.js", (exports, module) => {
+      /**
+       * src/repo-tasks.js —— 按仓库隔离的提交 / 生成 / 同步任务
+       *
+       * 任务归属仓库，不归属当前选中的项目或面板实例：
+       *   · 每个仓库有自己的草稿、生成状态、提交状态和同步状态；
+       *   · 不同仓库可以同时生成、提交或同步；
+       *   · 同一仓库的写操作互斥，避免重复提交或与同步互相踩索引；
+       *   · 分支菜单的拉取、合并、切换、创建也共用同一把仓库锁；
+       *   · 面板卸载后任务继续执行，结果留在仓库状态里，切回来仍能看到。
+       */
+      const api = __m("./api.js");
+
+      const 提示时长 = 8000
+
+      /** key -> 状态对象；每次修改都换新对象，订阅者据此重渲染。 */
+      const 仓库表 = new Map()
+      /** 任意仓库状态变化时通知（面板只读当前仓库，不需要每仓库订阅）。 */
+      const 状态监听 = new Set()
+      /** 任务阶段事件：用于完成后刷新对应仓库的 status / 汇总。 */
+      const 事件监听 = new Set()
+      /** `${key}:${字段}` -> 过期清理定时器 */
+      const 定时器 = new Map()
+      let 同步序号 = 0
+
+      /** 仓库身份统一为正斜杠、无尾斜杠的绝对路径。 */
+      function repoKey(rootOrKey) {
+        const value = typeof rootOrKey === 'string'
+          ? rootOrKey
+          : (rootOrKey?.repoRoot ?? rootOrKey?.path ?? '')
+        return String(value).replace(/\\/g, '/').replace(/\/+$/, '')
+      }
+
+      function 初始状态(key) {
+        return {
+          key,
+          draft: '',
+          notice: null,
+          generating: false,
+          generateStartedAt: 0,
+          committing: false,
+          syncing: false,
+          branchBusy: false,
+          syncError: null,
+          syncDone: null
+        }
+      }
+
+      function 确保(key) {
+        let state = 仓库表.get(key)
+        if (state === undefined) {
+          state = 初始状态(key)
+          仓库表.set(key, state)
+        }
+        return state
+      }
+
+      /** 读取某个仓库的任务状态（没有时返回初始空状态，不创建表项）。 */
+      function readRepoTask(rootOrKey) {
+        const key = repoKey(rootOrKey)
+        return 仓库表.get(key) ?? 初始状态(key)
+      }
+
+      function 通知(key, event) {
+        const state = 仓库表.get(key)
+        for (const listener of [...状态监听]) listener(key, state)
+        if (event !== undefined) {
+          for (const listener of [...事件监听]) listener(event)
+        }
+      }
+
+      function 更新(key, patch, event) {
+        const previous = 确保(key)
+        const next = { ...previous, ...patch }
+        仓库表.set(key, next)
+        通知(key, event)
+        return next
+      }
+
+      function 清除定时器(id) {
+        const timer = 定时器.get(id)
+        if (timer !== undefined) {
+          clearTimeout(timer)
+          定时器.delete(id)
+        }
+      }
+
+      function 设置临时结果(key, field, value, ttl) {
+        const id = key + ':' + field
+        清除定时器(id)
+        更新(key, { [field]: value })
+        if (value !== null && ttl > 0) {
+          const timer = setTimeout(() => {
+            定时器.delete(id)
+            const current = 仓库表.get(key)
+            if (current?.[field] === value) 更新(key, { [field]: null })
+          }, ttl)
+          timer?.unref?.()
+          定时器.set(id, timer)
+        }
+      }
+
+      function 设置提示(key, notice) {
+        设置临时结果(key, 'notice', notice, notice?.tone === 'info' ? 提示时长 : 0)
+      }
+
+      function 设置同步完成(key, done) {
+        设置临时结果(key, 'syncDone', done, done === null ? 0 : 提示时长)
+      }
+
+      /** 订阅任意仓库状态变化；返回取消函数。 */
+      function subscribeRepoChanges(listener) {
+        状态监听.add(listener)
+        return () => { 状态监听.delete(listener) }
+      }
+
+      /** 订阅任务阶段事件；返回取消函数。 */
+      function subscribeTaskEvents(listener) {
+        事件监听.add(listener)
+        return () => { 事件监听.delete(listener) }
+      }
+
+      /** 修改某个仓库的提交说明草稿；仓库有操作在途时不允许覆盖。 */
+      function setRepoDraft(rootOrKey, text) {
+        const key = repoKey(rootOrKey)
+        const state = 确保(key)
+        if (写操作忙(state)) return
+        清除定时器(key + ':notice')
+        更新(key, { draft: String(text), notice: null })
+      }
+
+      function 写操作忙(state) {
+        return state.committing || state.syncing || state.generating || state.branchBusy
+      }
+
+      /** 分支菜单里的合并、切换、创建、拉取等仓库写操作共用同一把仓库锁。 */
+      async function runRepoOperation(root, action) {
+        const key = repoKey(root)
+        const state = 确保(key)
+        if (写操作忙(state)) throw new Error('该仓库正在执行其他操作，请等待完成后再试')
+        更新(key, { branchBusy: true })
+        try {
+          return await action()
+        } finally {
+          更新(key, { branchBusy: false })
+        }
+      }
+
+      /**
+       * 生成提交说明。结果只写回发起请求的仓库。
+       * 同一仓库正在生成/提交/同步时不重复发起；其他仓库不受影响。
+       */
+      async function generateRepoMessage(root) {
+        const key = repoKey(root)
+        const state = 确保(key)
+        if (写操作忙(state)) return null
+        更新(key, { generating: true, generateStartedAt: Date.now() })
+        设置提示(key, null)
+        try {
+          const result = await api.commitMessage({ rootPath: root.path })
+          if (typeof result?.message !== 'string') throw new Error('生成结果缺少提交说明')
+          更新(key, { draft: result.message })
+          return result
+        } catch (error) {
+          设置提示(key, { tone: 'error', kind: 'error', error })
+          return null
+        } finally {
+          更新(key, { generating: false, generateStartedAt: 0 }, { key, kind: 'generate', phase: 'end' })
+        }
+      }
+
+      /**
+       * 提交仓库。提交成功只清空该仓库的草稿；需要时只同步该仓库。
+       * 提交期间保留 committing 锁直到自动同步结束，与旧流程一致。
+       */
+      async function commitRepo(root, message, options = {}) {
+        const key = repoKey(root)
+        const state = 确保(key)
+        const text = String(message ?? '').trim()
+        if (text === '' || 写操作忙(state)) return null
+        更新(key, { committing: true })
+        设置提示(key, null)
+        let 成功 = false
+        try {
+          const result = await api.commitChanges({ rootPath: root.path, message: text })
+          成功 = true
+          更新(key, { draft: '' })
+          设置提示(key, { tone: 'info', kind: 'commit', result })
+          if (options.postCommitPush === true && options.hasRemote === true) {
+            await 执行同步(key, root, false, true, false)
+          }
+          return result
+        } catch (error) {
+          设置提示(key, { tone: 'error', kind: 'error', error })
+          return null
+        } finally {
+          更新(key, { committing: false }, { key, kind: 'commit', phase: 'end', refreshDiff: 成功 })
+        }
+      }
+
+      /**
+       * 同步 / 收尾当前仓库。内部自动同步允许在 commit 持有锁时执行；
+       * 用户手动同步与提交/生成互斥。
+       */
+      async function 执行同步(key, root, 收尾, 内部 = false, 通知完成 = true) {
+        const state = 确保(key)
+        if (state.syncing || (!内部 && 写操作忙(state))) return null
+        设置同步完成(key, null)
+        更新(key, { syncing: true, syncError: null })
+        try {
+          const value = await (收尾 ? api.cleanupBranch : api.syncBranch)({ rootPath: root.path })
+          同步序号 += 1
+          设置同步完成(key, {
+            seq: 同步序号,
+            kind: 收尾 ? 'cleanup' : 'sync',
+            value,
+            at: Date.now()
+          })
+          return value
+        } catch (error) {
+          更新(key, { syncError: error })
+          return null
+        } finally {
+          更新(key, { syncing: false }, 通知完成
+            ? { key, kind: 'sync', phase: 'end', cleanup: 收尾, refreshDiff: true }
+            : undefined)
+        }
+      }
+
+      /** 手动同步当前分支。 */
+      function syncRepo(root) {
+        return 执行同步(repoKey(root), root, false, false)
+      }
+
+      /** 手动收尾已删除的远端分支。 */
+      function cleanupRepo(root) {
+        return 执行同步(repoKey(root), root, true, false)
+      }
+
+      Object.assign(exports, { repoKey, readRepoTask, subscribeRepoChanges, subscribeTaskEvents, setRepoDraft, runRepoOperation, generateRepoMessage, commitRepo, syncRepo, cleanupRepo });
 
     });
     __define("./components/HeaderAction.js", (exports, module) => {

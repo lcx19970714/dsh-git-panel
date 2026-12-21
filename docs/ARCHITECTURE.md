@@ -212,7 +212,7 @@ DSH 的项目是以**会话的工作目录（cwd）**为中心的，但「git �
 不会静默产出坏包。
 
 **宿主与客户端的边界**：客户端只做展示与交互，一切文件系统与 git 操作都在宿主侧（插件 host 半体），
-通过 71 个 RPC 端点通信。写能力包括 `file/write`（必须带内容哈希）、`index/stage`（暂存/取消暂存）、`index/discard`（退回单个文件的改动：已跟踪 = 工作区回到索引，未跟踪 = 删除文件）、`commit`（smart commit：有暂存只提交暂存，没有则先全部暂存）、`branch/create`（选基准建分支、可选建完就切过去；基准是当前 HEAD 时未提交改动原样跟随，跨基准撞车直接拒绝并给两个零风险出口）、`branch/delete`（删除本地分支，默认只删已合并的）和 `branch/cleanup`（收尾「远端分支已被删除」的当前本地分支：取远程更新 → 切回默认分支并快进 → 删掉这条本地分支，一条链做完；只走 `branch -d`，不加强制删除）。
+通过 72 个 RPC 端点通信。写能力包括 `file/write`（必须带内容哈希）、`index/stage`（暂存/取消暂存）、`index/discard`（退回单个文件的改动：已跟踪 = 工作区回到索引，未跟踪 = 删除文件）、`commit`（smart commit：有暂存只提交暂存，没有则先全部暂存）、`branch/create`（选基准建分支、可选建完就切过去；基准是当前 HEAD 时未提交改动原样跟随，跨基准撞车直接拒绝并给两个零风险出口）、`branch/pull-from`（把另一条本地或远端分支合并进当前分支，远端来源先 fetch，冲突保留现场）、`branch/delete`（删除本地分支，默认只删已合并的）和 `branch/cleanup`（收尾「远端分支已被删除」的当前本地分支：取远程更新 → 切回默认分支并快进 → 删掉这条本地分支，一条链做完；只走 `branch -d`，不加强制删除）。
 日常提交后的远端写统一走 `branch/sync`：获取 origin 最新引用，整合当前同名分支再普通推送；低层 `branch/push` 仍仅执行普通推送，供明确推送操作使用。两者都使用本机 git 凭据，不使用平台 API 令牌、不强推。
 `remote/fetch`（只更新远端跟踪引用，不动工作区与本地分支）与 `branch/pull`（fetch + 只允许快进）
 都不是写远端；`remote/branches` 是只读的（平台 API + 本地 refs 合成）。
@@ -335,6 +335,9 @@ Gitee 会直接回 `406 {"error":"The requested content-type 'text/plain' is not
 更新远端跟踪引用、刷新分支列表与 ahead/behind，**不改工作区文件、不动本地分支**——它回答"远端有没有新提交"，
 不给你代码。要拿到代码用「拉取当前分支最新代码」（`branch/pull`）：`fetch` + `merge --ff-only @{u}`，
 只允许快进；分叉、无上游、工作区改动会冲突时直接报错，插件不自动产生合并提交、也不自动 stash。
+要把**其他分支**的代码拉进当前分支，用「拉取自…」（`branch/pull-from`）：选择本地分支或远端跟踪分支后执行
+普通 `git merge`；远端来源会先 fetch 对应 remote。允许快进或产生合并提交；发生冲突时保留现场，
+回到变更页签逐个解决并提交。工作区不干净或已有未完成 Git 操作时明确拒绝。
 
 **创建分支约定**（`branch/create`；git 侧的实测结论与「为什么不 stash」见 [BRANCH-CREATE.md](BRANCH-CREATE.md)）：
 
@@ -451,7 +454,7 @@ release 页、失败给 error 并说清原因。
   `usePref` store，key `postCommitPush`，默认 `true`），**不在** `settings.json`、也不在 `settings/get` 接口里
   —— 它是每个浏览器/用户的操作习惯，不是仓库或模型的配置。设置页有「提交后自动同步」（开 / 关，默认「开」），
   可测试属性 `data-dgp-settings="post-commit-push"`。
-- 行为：提交成功后自动调 `branch/sync`。**同步失败不影响这次提交**：提交成功的结果照常提示，失败原因留在同步提示条；无论同步成败都重新读取工作区，合并冲突立即反映到文件列表。
+- 行为：提交成功后，`status.remoteUrl` 表明仓库配置了 origin 才自动调 `branch/sync`；没有 origin 的本地仓库只提交，不发起同步。**同步失败不影响这次提交**：提交成功的结果照常提示，失败原因留在同步提示条；无论同步成败都重新读取工作区，合并冲突立即反映到文件列表。
 - 关掉它之后，仅用户点击「同步」才同步；提交与同步各自有明确结果，不回滚本地提交。
 
 **评论转会话（AI 处理反馈）**：PR 详情每条评论有「让 AI 处理」，调 `remote/pull/session-review`
@@ -597,6 +600,7 @@ Gitee 的「此 Pull Request 存在冲突，请先解决冲突再继续操作」
 | `remote/clone` | `{accountId, fullName, cloneUrl, projectRoot, targetName?}` | `{path, name, fullName}`；鉴权只走 `-c http.extraHeader`，不写进 `.git/config`。**http(s) 的克隆地址由宿主按 provider 重新拼**（`provider.gitUrl(fullName)`），客户端传的 URL 只用来判断「是本地路径还是远端」——否则令牌（Basic 头）会被发给任意主机；本地绝对路径（测试/离线）原样使用 |
 | `commit` | `{rootPath, message}` | `{head, subject, includedUnstaged}`；有暂存只提交暂存，没有则先 `git add -A` 再提交 |
 | `branch/pull` | `{rootPath}` | `{branch, upstream, head, previousHead, ahead, behind}`；`git fetch origin` + `git merge --ff-only @{u}`；游离 HEAD→detached-head、无上游→no-upstream、分叉或工作区冲突→not-fast-forward（不自动 merge/stash） |
+| `branch/pull-from` | `{rootPath, source, remote}` | `{branch, source, head, previousHead, updated, upstream, ahead, behind}`；把来源分支合并进当前分支。`remote:null` 表示本地 `refs/heads/<source>`，否则先 fetch 该 remote 再合并 `refs/remotes/<remote>/<source>`。游离 HEAD→detached-head、无提交→unborn、来源为当前分支→bad-request、工作区不干净→working-tree-dirty、进行中操作→operation-in-progress、来源不存在→source-not-found、冲突→merge-conflict（保留 merge 现场） |
 | `plugin/info` | `{}` | `{name, version, repositoryUrl, fullName}`；本地读 package.json，不联网 |
 | `plugin/update` | `{}` | `{currentVersion, latestVersion, url, publishedAt, newer}`；查 GitHub 最新 release 并严格比较版本，失败抛 `update-check-failed`（不把失败当成「已是最新」） |
 | `pr/linked` | `{rootPath, accountId?}` | `{linked:true, provider, fullName, branch, accountId, number, pull, gate, comments}` 或 `{linked:false, reason}`；reason ∈ no-remote-repo / detached-head / no-account / no-pull。没有 PR 不是错误 |
